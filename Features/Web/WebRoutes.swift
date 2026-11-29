@@ -54,7 +54,7 @@ nonisolated struct WebRoutes: Sendable {
 				res.headers[.setCookie] = "\(Self.cookie)=\(token); Path=/; Max-Age=\(Int(WebAccess.sessionTTL)); HttpOnly; SameSite=Strict"
 				return res
 			case .disabled: return error(.forbidden, "Přístup z jiných zařízení je vypnutý.")
-			case .locked: return error(.tooManyRequests, "Příliš mnoho pokusů, zkuste to za minutu.")
+			case .locked: return error(.tooManyRequests, "Příliš mnoho pokusů, zkuste to později.")
 			case .wrong:
 				AppLog.server.warning("failed web login from \(ip, privacy: .public)")
 				return error(.unauthorized, "Nesprávné heslo.")

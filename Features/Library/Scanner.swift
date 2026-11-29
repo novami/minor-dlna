@@ -340,6 +340,8 @@ nonisolated final class LibraryScanner: BackgroundService {
 				return id
 			}
 
+			// Size and time of new files, to recognise a renamed one.
+			var added: [FileStamp: [String]] = [:]
 			var entities = Entities(db: db)
 			let now = Int64(Date().timeIntervalSince1970)
 			for f in files {
@@ -373,13 +375,16 @@ nonisolated final class LibraryScanner: BackgroundService {
 						category, library_id, path, name, mime, added_at)
 						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 						""", cols + [lib.id, f.path, (f.path as NSString).lastPathComponent, f.format.mime, firstScan ? f.mtime : now])
+					added[FileStamp(size: f.size, mtime: f.mtime), default: []].append(f.path)
 					st.added += 1
 				}
 			}
 
 			// Items of an unavailable root (drive not mounted) are kept until it comes back.
 			let isMissing = { (path: String) in missingRoots.contains { path.hasPrefix($0 + "/") } }
-			for (path, e) in items where !isMissing(path) {
+			let gone = items.filter { !isMissing($0.key) }
+			try moveProgress(from: gone, to: added)
+			for (path, e) in gone {
 				try db.run("DELETE FROM item WHERE id = ?", e.id)
 				st.removed += 1
 			}
@@ -388,6 +393,17 @@ nonisolated final class LibraryScanner: BackgroundService {
 			}
 			try pruneEntities()
 			return st
+		}
+	}
+
+	private struct FileStamp: Hashable { let size: Int64, mtime: Int64 }
+
+	/// Watch progress follows a renamed or moved file: one that vanished and one that appeared with the same size and time.
+	private func moveProgress(from gone: [String: Existing], to added: [FileStamp: [String]]) throws {
+		let old = Dictionary(grouping: gone) { FileStamp(size: $0.value.size, mtime: $0.value.mtime) }
+		for (stamp, paths) in added where stamp.size > 0 && paths.count == 1 {
+			guard let match = old[stamp], match.count == 1 else { continue }
+			try store.writer.run("UPDATE OR IGNORE play_state SET path = ? WHERE path = ?", paths[0], match[0].key)
 		}
 	}
 

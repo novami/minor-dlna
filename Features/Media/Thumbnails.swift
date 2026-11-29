@@ -35,6 +35,8 @@ nonisolated struct RenditionSize: Sendable, Equatable {
 nonisolated final class Thumbnails: Sendable {
 	static var defaultDir: URL { AppPaths.caches.appending(path: "thumbs", directoryHint: .isDirectory) }
 
+	static let retryFailedAfter: TimeInterval = 24 * 3600
+
 	let dir: URL
 	let ffmpeg: String?
 	/// Large photos need a lot of memory to decode.
@@ -62,7 +64,8 @@ nonisolated final class Thumbnails: Sendable {
 		let dst = dir.appending(path: String(format: "%02x/", n % 256) + key + ".jpg")
 		let fm = FileManager.default
 		if fm.fileExists(atPath: dst.path) { return dst }
-		if fm.fileExists(atPath: dst.path + ".fail") { return nil }
+		let failed = (try? fm.attributesOfItem(atPath: dst.path + ".fail"))?[.modificationDate] as? Date
+		if let failed, Date().timeIntervalSince(failed) < Self.retryFailedAfter { return nil }
 
 		let task = inFlight.withLock { tasks in
 			if let t = tasks[key] { return t }
@@ -73,7 +76,8 @@ nonisolated final class Thumbnails: Sendable {
 				purge(n, size: size.name)
 				if await generate(path, kind, o, size, dst) { return dst }
 				// Remembered so a broken file doesn't start a converter on every request.
-				FileManager.default.createFile(atPath: dst.path + ".fail", contents: nil)
+				// An unreachable file (unmounted disk) is not a broken one.
+				if FileManager.default.isReadableFile(atPath: path) { FileManager.default.createFile(atPath: dst.path + ".fail", contents: nil) }
 				return nil
 			}
 			tasks[key] = t

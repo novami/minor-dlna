@@ -105,7 +105,11 @@ nonisolated struct Prober: Sendable {
 				p.standardOutput = out
 				p.standardError = FileHandle.nullDevice
 				do { try p.run() } catch { return cont.resume(throwing: error) }
-				let timer = DispatchWorkItem { p.terminate() }
+				let timer = DispatchWorkItem {
+					p.terminate()
+					// A tool stuck on a broken file may ignore the polite signal.
+					DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+				}
 				DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
 				let data = out.fileHandleForReading.readDataToEndOfFile()
 				p.waitUntilExit()

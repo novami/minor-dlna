@@ -4,6 +4,11 @@
 
 - Typ knihovny se už nevybírá: obsah složek se třídí sám na Filmy, Seriály, Videa, Fotky a Hudbu a v kořeni jsou rovnou tyto kategorie ze všech složek.
 - Filmy a seriály lze procházet podle roku, žánru a herců.
+- Položku lze v aplikaci i na webu označit jako nezhlédnutou; pozice přehrávání zůstane i po přejmenování souboru.
+- Přísnější ochrana sítě: kontrola hlavičky `Host`, žádná spojení přes VPN, časové limity, omezení pokusů o přihlášení celkem, odpovědi televizí jen z jejich adresy.
+- ffmpeg 9.1, jen s protokoly `file` a `pipe`.
+- Opraveno: server po větším počtu spojení nepřestane odpovídat.
+- Opraveno: jeden vadný titul nezastaví stahování metadat, po změně IP adresy se server znovu ohlásí, nepovedené náhledy se zkoušejí znovu a hledání s mnoha shodami vrací první podle abecedy.
 - Opraveno: pozice přehrávání a „zhlédnuto“ se ukazují i u souborů dostupných přes symlink.
 - Opraveno: prochází se i složka knihovny, která je sama symlink.
 - Opraveno skloňování počtu položek, díl bez názvu se jmenuje „1. díl“, tlačítka přehrávání na webu mají popisky pro čtečky obrazovky.

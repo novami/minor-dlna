@@ -122,6 +122,28 @@ final class LibraryTests: XCTestCase {
 		withExtendedLifetime(watcher) {}
 	}
 
+	/// A renamed file keeps its watch progress; clearing it starts over.
+	func testProgressFollowsRename() throws {
+		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let root = dir.appending(path: "Videa")
+		try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+		try Data([0]).write(to: root.appending(path: "Staré.mkv"))
+		let lib = Library(name: "Videa", paths: [root.path])
+		let store = try Store(url: dir.appending(path: "index.sqlite"))
+		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
+		let scanner = LibraryScanner(store: store, libraries: libs) { _ in }
+		scanner.scanAll(force: true)
+		let cat = LibraryCatalog(db: store.reader, libraries: libs)
+		try store.savePosition(path: try XCTUnwrap(cat.search("Staré").first?.indexPath), positionMs: 5000, durationMs: 60000)
+		try FileManager.default.moveItem(at: root.appending(path: "Staré.mkv"), to: root.appending(path: "Nové.mkv"))
+		scanner.scanAll(force: true)
+		let item = try XCTUnwrap(cat.search("Nové").first)
+		XCTAssertEqual(item.positionMs, 5000)
+		try store.clearPlayState(path: try XCTUnwrap(item.indexPath))
+		XCTAssertEqual(try cat.metadata(item.id).positionMs, 0)
+	}
+
 	func testScanSymlinkedRoot() throws {
 		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
 		defer { try? FileManager.default.removeItem(at: dir) }

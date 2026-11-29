@@ -5,7 +5,6 @@ included:
   - Tests
 
 excluded:
-  - Features/Web/WebPage.swift # embedded HTML, CSS and JS
   - .build
   - DerivedData
 

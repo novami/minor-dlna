@@ -70,10 +70,16 @@ nonisolated final class SSDPService: BackgroundService {
 	/// Joins the multicast group on interfaces that appeared since the last call. Reports whether any did.
 	private func join(_ socket: UDPSocket, joined: inout Set<String>) -> Bool {
 		var added = false
-		for ifc in LANInterface.all() where !joined.contains(ifc.name) {
+		let interfaces = LANInterface.all()
+		// Keyed by address too, so a new one (another network, DHCP) joins and announces again.
+		let key = { (i: LANInterface) in "\(i.name) \(i.ip)" }
+		joined.formIntersection(interfaces.map(key))
+		for ifc in interfaces where !joined.contains(key(ifc)) {
 			do {
-				try socket.joinGroup(Self.group, interface: ifc.address)
-				joined.insert(ifc.name)
+				do {
+					try socket.joinGroup(Self.group, interface: ifc.address)
+				} catch let e as UDPSocket.SocketError where e.code == EADDRINUSE {} // still a member
+				joined.insert(key(ifc))
 				added = true
 				AppLog.ssdp.info("listening on \(ifc.name, privacy: .public)")
 				AppLog.ssdp.debug("address \(ifc.ip, privacy: .private)")

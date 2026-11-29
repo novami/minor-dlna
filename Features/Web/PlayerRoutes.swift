@@ -20,6 +20,7 @@ nonisolated extension WebRoutes {
 	}
 
 	func registerPlayer(_ r: Router) {
+		registerForget(r)
 		r.get("/api/play") { req in
 			if let denied = guarding(req, .login) { return denied }
 			let q = req.query
@@ -42,7 +43,7 @@ nonisolated extension WebRoutes {
 			if plan.isDirect { return HTTPResponse(status: .found, headers: [.location: DIDL.mediaPath(o)]) }
 			guard let lease = await transcoder.acquire() else { return error(.serviceUnavailable, HLSSessions.errBusy) }
 			let start = seconds(q["t"])
-			let args = Transcoder.mp4Args(plan, o, path: path, start: start, hardware: transcoder.hardware)
+			let args = Transcoder.mp4Args(plan, o, path: path, start: start)
 			let session = TranscodeSession(title: o.title, client: req.remoteIP, plan: "web-" + plan.key)
 			return HTTPResponse(status: .ok, headers: [.contentType: plan.video == nil ? "audio/mp4" : "video/mp4", .cacheControl: "no-store"],
 			                body: .stream { [transcoder] writer in
@@ -116,6 +117,18 @@ nonisolated extension WebRoutes {
 			} catch {
 				return self.error(.internalServerError, "Pozici se nepodařilo uložit.")
 			}
+			positionSaved()
+			return json(["ok": true])
+		}
+	}
+
+	private func registerForget(_ r: Router) {
+		r.post("/api/unwatch") { req in
+			if let denied = guarding(req, .login) { return denied }
+			struct Body: Decodable { var id: String }
+			guard let b = try? JSONDecoder().decode(Body.self, from: req.body), b.id.first == "I",
+			      let path = catalog.media(b.id.dropFirst())?.indexPath else { return error(.badRequest, "Neplatný požadavek.") }
+			do { try store.clearPlayState(path: path) } catch { return self.error(.internalServerError, "Stav se nepodařilo smazat.") }
 			positionSaved()
 			return json(["ok": true])
 		}

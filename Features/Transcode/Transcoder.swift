@@ -5,15 +5,15 @@ import Synchronization
 nonisolated final class Transcoder: Sendable {
 	let ffmpeg: String?
 	let ffprobe: String?
-	let hardware: Bool
 	private let maxSessions: Int
 	private let active = Mutex(0)
+	/// ffprobe runs started by a request (keyframe, HDR) share these slots.
+	let probes = AsyncSemaphore(2)
 	private let sessions = Mutex<[UUID: TranscodeSession]>([:])
 
-	init(ffmpeg: String? = Thumbnails.findFFmpeg(), ffprobe: String? = Prober().binary, hardware: Bool, maxSessions: Int) {
+	init(ffmpeg: String? = Thumbnails.findFFmpeg(), ffprobe: String? = Prober().binary, maxSessions: Int) {
 		self.ffmpeg = ffmpeg
 		self.ffprobe = ffprobe
-		self.hardware = hardware
 		self.maxSessions = max(maxSessions, 1)
 	}
 
@@ -54,6 +54,8 @@ nonisolated final class Transcoder: Sendable {
 	/// The keyframe at or before t. A copied stream starts there; the other one is cut to match.
 	func keyframe(_ path: String, before t: Double) async -> Double {
 		guard t > 0, let ffprobe else { return max(t, 0) }
+		await probes.wait()
+		defer { probes.signal() }
 		let interval = String(format: "%.3f%%%.3f", max(t - 20, 0), t + 0.001)
 		guard let out = try? await Prober.run(ffprobe, ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey",
 		                                                "-show_entries", "frame=pts_time", "-of", "csv=p=0", "-read_intervals", interval, path],
@@ -66,8 +68,8 @@ nonisolated final class Transcoder: Sendable {
 	}
 
 	/// ffmpeg arguments for a TV stream.
-	static func args(_ p: Plan, path: String, start: Double, hardware: Bool, decodesInHardware: Bool) -> [String] {
-		let a = baseArgs(p, path: path, start: start, hardware: hardware, decodesInHardware: decodesInHardware)
+	static func args(_ p: Plan, path: String, start: Double, decodesInHardware: Bool) -> [String] {
+		let a = baseArgs(p, path: path, start: start, decodesInHardware: decodesInHardware)
 		if p.video == nil { return a + ["-f", "flac", "pipe:1"] }
 		return a + ["-sn", "-dn", "-f", "mpegts", "-muxdelay", "0", "-muxpreload", "0", "pipe:1"]
 	}
@@ -77,15 +79,15 @@ nonisolated final class Transcoder: Sendable {
 
 	/// Input, stream selection and codecs; the caller adds the muxer.
 	/// throttle limits reading to twice real time, for outputs written to disk instead of a pipe.
-	static func baseArgs(_ p: Plan, path: String, start: Double, hardware: Bool, decodesInHardware: Bool, throttle: Bool = false) -> [String] {
+	static func baseArgs(_ p: Plan, path: String, start: Double, decodesInHardware: Bool, throttle: Bool = false) -> [String] {
 		var a = ["-nostdin", "-hide_banner", "-v", "error", "-fflags", "+genpts"]
 		if throttle { a += ["-readrate", "2", "-readrate_initial_burst", "60"] }
 		if start > 0 { a += ["-ss", String(format: "%.3f", start)] }
 		var hwFrames = false // decoded frames stay in VideoToolbox
 		switch p.video {
-		case .h264 where hardware && decodesInHardware:
+		case .h264 where decodesInHardware:
 			a += ["-hwaccel", "videotoolbox"]
-		case .sdr where hardware && decodesInHardware:
+		case .sdr where decodesInHardware:
 			a += ["-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld"]
 			hwFrames = true
 		case .sdr:
@@ -107,7 +109,6 @@ nonisolated final class Transcoder: Sendable {
 			var vf = "scale=w='min(1920,iw)':h=-2,format=yuv420p"
 			if p.video == .sdr {
 				vf = (hwFrames ? "" : "format=p010le,hwupload,") + sdrFilter
-				if !hardware { vf += ",hwdownload,format=p010le,format=yuv420p" }
 			}
 			a += ["-vf", vf]
 			// The bundled ffmpeg is LGPL: no libx264, video is encoded by VideoToolbox only.
@@ -132,8 +133,8 @@ nonisolated final class Transcoder: Sendable {
 	}
 
 	/// Fragmented MP4 to a pipe; seeking is a new request from another start.
-	static func mp4Args(_ p: Plan, _ o: CatalogObject, path: String, start: Double, hardware: Bool) -> [String] {
-		browserMux(baseArgs(p, path: path, start: start, hardware: hardware, decodesInHardware: decodesInHardware(o)), p,
+	static func mp4Args(_ p: Plan, _ o: CatalogObject, path: String, start: Double) -> [String] {
+		browserMux(baseArgs(p, path: path, start: start, decodesInHardware: decodesInHardware(o)), p,
 		           hevcSource: o.videoCodec == "hevc")
 			+ ["-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"]
 	}
@@ -149,19 +150,8 @@ nonisolated final class Transcoder: Sendable {
 		let title = "\(session.title) [\(session.plan) from \(Int(start)) s to \(session.client)]"
 		sessions.withLock { $0[session.id] = session }
 		defer { sessions.withLock { $0[session.id] = nil } }
-		let p = Process()
-		p.executableURL = URL(filePath: ffmpeg)
-		p.arguments = args
-		let out = Pipe(), err = Pipe()
-		p.standardInput = FileHandle.nullDevice
-		p.standardOutput = out
-		p.standardError = err
-		let stderr = Mutex(Data())
-		err.fileHandleForReading.readabilityHandler = { h in
-			let d = h.availableData
-			if d.isEmpty { h.readabilityHandler = nil } // EOF; the handler would otherwise fire again and again
-			stderr.withLock { $0.append(d); if $0.count > 4096 { $0 = $0.suffix(4096) } }
-		}
+		let out = Pipe()
+		let (p, errors) = Self.process(ffmpeg, args, output: out)
 		let exited = AsyncStream<Int32>.makeStream()
 		p.terminationHandler = { exited.continuation.yield($0.terminationStatus); exited.continuation.finish() }
 		try p.run()
@@ -191,12 +181,30 @@ nonisolated final class Transcoder: Sendable {
 		var status: Int32 = 0
 		for await s in exited.stream { status = s }
 		if status != 0, p.terminationReason == .exit {
-			let msg = String(decoding: stderr.withLock { $0 }, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+			let msg = errors()
 			AppLog.transcode.error("transcode failed (\(status))")
 			AppLog.transcode.debug("ffmpeg: \(msg, privacy: .private)")
 		} else {
 			AppLog.transcode.info("transcode \(title, privacy: .private) finished, \(sent >> 20) MB")
 		}
+	}
+
+	/// ffmpeg without input, writing to output; the second value is the end of what it printed to stderr.
+	static func process(_ ffmpeg: String, _ args: [String], output: Any) -> (Process, errors: @Sendable () -> String) {
+		let p = Process()
+		p.executableURL = URL(filePath: ffmpeg)
+		p.arguments = args
+		let err = Pipe()
+		p.standardInput = FileHandle.nullDevice
+		p.standardOutput = output
+		p.standardError = err
+		let tail = Tail()
+		err.fileHandleForReading.readabilityHandler = { h in
+			let d = h.availableData
+			if d.isEmpty { h.readabilityHandler = nil } // EOF; the handler would otherwise fire again and again
+			tail.append(d)
+		}
+		return (p, { tail.text })
 	}
 
 	/// A piece of ffmpeg's output; nil at the end. The blocking read runs off the cooperative pool.
@@ -223,4 +231,11 @@ nonisolated final class Transcoder: Sendable {
 		}
 		return secs
 	}
+}
+
+/// The last bytes a tool printed.
+nonisolated private final class Tail: Sendable {
+	private let data = Mutex(Data())
+	func append(_ d: Data) { data.withLock { $0.append(d); if $0.count > 4096 { $0 = $0.suffix(4096) } } }
+	var text: String { String(decoding: data.withLock { $0 }, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
 }

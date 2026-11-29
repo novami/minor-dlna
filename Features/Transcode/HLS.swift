@@ -42,7 +42,7 @@ actor HLSSessions {
 			try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
 		} catch { throw .failed(error.localizedDescription) }
 
-		var a = Transcoder.baseArgs(p, path: path, start: start, hardware: transcoder.hardware,
+		var a = Transcoder.baseArgs(p, path: path, start: start,
 		                            decodesInHardware: Transcoder.decodesInHardware(o), throttle: true)
 		if p.video == .copy, hdr.isDV5 {
 			a += ["-tag:v", "dvh1", "-strict", "unofficial"]
@@ -55,19 +55,7 @@ actor HLSSessions {
 		      "-hls_fmp4_init_filename", "init.mp4", "-hls_segment_filename", dir.appending(path: "s%05d.m4s").path,
 		      dir.appending(path: "index.m3u8").path]
 
-		let proc = Process()
-		proc.executableURL = URL(filePath: ffmpeg)
-		proc.arguments = a
-		proc.standardInput = FileHandle.nullDevice
-		proc.standardOutput = FileHandle.nullDevice
-		let err = Pipe()
-		proc.standardError = err
-		let stderr = Mutex(Data())
-		err.fileHandleForReading.readabilityHandler = { h in
-			let d = h.availableData
-			if d.isEmpty { h.readabilityHandler = nil }
-			stderr.withLock { $0.append(d); if $0.count > 4096 { $0 = $0.suffix(4096) } }
-		}
+		let (proc, errors) = Transcoder.process(ffmpeg, a, output: FileHandle.nullDevice)
 		// The slot is free once ffmpeg exits, also while the player still reads the finished segments.
 		let held = Mutex<Transcoder.Lease?>(lease)
 		let info = TranscodeSession(title: o.title, client: client, plan: p.key)
@@ -75,7 +63,7 @@ actor HLSSessions {
 		proc.terminationHandler = { [transcoder] pr in
 			transcoder.untrack(info.id)
 			held.withLock { $0 = nil }
-			let msg = String(decoding: stderr.withLock { $0 }, as: UTF8.self)
+			let msg = errors()
 			if pr.terminationReason == .exit, pr.terminationStatus != 0, pr.terminationStatus != 255 {
 				// 255 is ffmpeg stopped by our own terminate() (player left or seeked), not a failure.
 				AppLog.transcode.error("hls failed (\(pr.terminationStatus))")

@@ -98,15 +98,31 @@ nonisolated final class MetadataService: BackgroundService {
 		}
 		guard !due.isEmpty else { return }
 		AppLog.library.info("looking up metadata of \(due.count) titles")
-		var changed = 0
+		var changed = 0, failures = 0
 		defer { if changed % 20 != 0 { onChange() } }
 		for row in due {
 			try Task.checkCancellation()
-			try await lookup(row)
+			do {
+				try await lookup(row)
+				failures = 0
+			} catch let error where !(error is URLError || error is CancellationError) {
+				// One title the server keeps refusing must not hold up the others; several in a row mean an outage.
+				failures += 1
+				if case MetaError.http(429, _) = error { throw error }
+				if failures >= 3 { throw error }
+				AppLog.library.warning("metadata of one title failed: \(error, privacy: .public)")
+				try postpone(row)
+			}
 			changed += 1
 			if changed % 20 == 0 { onChange() }
 			try await Task.sleep(for: Self.pause)
 		}
+	}
+
+	/// Tries the row again in a day.
+	private func postpone(_ r: Row) throws {
+		let due = r.status == .pending ? Self.retryAfter : Self.refreshAfter
+		_ = try store.writer.run("UPDATE title_match SET checked_at = ? WHERE id = ?", Int64(Date().timeIntervalSince1970 - due + 24 * 3600), r.id)
 	}
 
 	/// A row for every movie title and show in the libraries; automatic rows nothing uses go away.

@@ -116,6 +116,36 @@ final class ServerTests: XCTestCase {
 		}
 	}
 
+	/// More connections than the cap, one after another, and a client that never finishes its request.
+	func testConnectionLimitIsConcurrent() async throws {
+		let router = Router()
+		router.get("/ok") { _ in HTTPResponse.text("ok") }
+		let (port, stop) = try await serve(router, limits: .init(connections: 4, request: .seconds(1), idle: .seconds(1)))
+		defer { stop() }
+		let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/ok"))
+		for i in 0..<20 {
+			let session = URLSession(configuration: .ephemeral)
+			defer { session.invalidateAndCancel() }
+			var request = URLRequest(url: url)
+			request.setValue("close", forHTTPHeaderField: "Connection")
+			let (_, res) = try await session.data(for: request)
+			XCTAssertEqual((res as? HTTPURLResponse)?.statusCode, 200, "connection \(i)")
+		}
+		// Clients holding every slot with half a request lose them after the request timeout.
+		let stalled = (0..<4).map { _ in connectLoopback(port, send: "GET") }
+		defer { stalled.forEach { _ = close($0) } }
+		try await Task.sleep(for: .seconds(3))
+		let (_, res) = try await URLSession(configuration: .ephemeral).data(from: url)
+		XCTAssertEqual((res as? HTTPURLResponse)?.statusCode, 200)
+	}
+
+	func testHostMustBeLocal() {
+		for host in [nil, "192.168.1.2:8200", "localhost", "mimac:8200", "MiMac.local.", "[fe80::1]:8200", "nas.home.arpa"] {
+			XCTAssertTrue(AccessPolicy.allowsHost(host), host ?? "-")
+		}
+		for host in ["evil.example", "evil.example:8200", "192.168.1.2.evil.example"] { XCTAssertFalse(AccessPolicy.allowsHost(host), host) }
+	}
+
 	func testSSDPMessages() throws {
 		let s = SSDPService(uuid: "abc", port: 8200, serverHeader: "test", services: [Descriptions.cdsType])
 		XCTAssertEqual(s.matches(searchTarget: "ssdp:all").count, 4)

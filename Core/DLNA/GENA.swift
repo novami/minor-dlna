@@ -3,6 +3,8 @@ import Foundation
 /// GENA subscriptions of one service; sends evented state variables to subscribers.
 actor Eventer {
 	static let maxTimeout = 1800
+	static let maxPerClient = 8
+	static let maxSubscriptions = 64
 
 	private struct Subscription {
 		var urls: [URL]
@@ -17,11 +19,7 @@ actor Eventer {
 
 	private let properties: @Sendable () -> [(String, String)]
 	private var subs: [String: Subscription] = [:]
-	private let session: URLSession = {
-		let c = URLSessionConfiguration.ephemeral
-		c.timeoutIntervalForRequest = 5
-		return URLSession(configuration: c)
-	}()
+	private let session = NoRedirects.session(timeout: 5)
 
 	init(properties: @escaping @Sendable () -> [(String, String)]) { self.properties = properties }
 
@@ -43,6 +41,10 @@ actor Eventer {
 		}
 		guard !urls.isEmpty else { return .preconditionFailed }
 		expire()
+		// A client that subscribes again and again replaces its own oldest subscription.
+		let own = subs.filter { $0.value.urls.first?.host() == remoteIP }
+		if own.count >= Self.maxPerClient, let oldest = own.min(by: { $0.value.expires < $1.value.expires }) { subs[oldest.key] = nil }
+		guard subs.count < Self.maxSubscriptions else { return .preconditionFailed }
 		let sid = "uuid:\(UUID().uuidString.lowercased())"
 		subs[sid] = Subscription(urls: Array(urls.prefix(4)), expires: expires)
 		// The initial event must follow the SUBSCRIBE response.

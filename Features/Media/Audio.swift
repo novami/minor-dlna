@@ -46,6 +46,8 @@ nonisolated enum AudioMeta {
 			if let n = names.first(where: {
 				let ext = ($0 as NSString).pathExtension.lowercased()
 				return ["jpg", "jpeg", "png"].contains(ext) && Names.stripExt($0).lowercased() == want
+					// A link could lead out of the library.
+					&& (try? FileManager.default.destinationOfSymbolicLink(atPath: (dir as NSString).appendingPathComponent($0))) == nil
 			}) {
 				return (dir as NSString).appendingPathComponent(n)
 			}

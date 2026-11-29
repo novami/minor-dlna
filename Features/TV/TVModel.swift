@@ -66,6 +66,12 @@ final class TVModel {
 		}
 	}
 
+	/// Marks an item as never played; lists reload.
+	func forget(_ e: BrowseEntry) async {
+		await server.forgetProgress(e.id)
+		revision += 1
+	}
+
 	func command(_ c: TVCommand) async {
 		do {
 			try await server.tvCommand(c)

@@ -71,6 +71,8 @@ final class DLNATests: XCTestCase {
 		let router = routes.router()
 		let state = await call(router, .get, "/api/state") // the Mac itself
 		XCTAssertEqual(state.status, .ok)
+		let page = await call(router, .get, "/")
+		XCTAssertTrue(page.text.hasPrefix("<!doctype html>") && page.text.contains("</html>"))
 		let logout = await call(router, .post, "/api/logout") // no CSRF header
 		XCTAssertEqual(logout.status, .forbidden)
 		let remote = await call(router, .get, "/api/state", ip: "192.168.1.5", host: "192.168.1.2:8200") // remote access is off
@@ -91,5 +93,8 @@ final class DLNATests: XCTestCase {
 		XCTAssertTrue(access.login(ip: "10.0.0.9", password: "tajne-heslo") == .locked)
 		access.configure(RemoteSettings(enabled: true, passwordHash: WebPassword.hash("jine-heslo")))
 		XCTAssertTrue(!access.valid(token)) // a new password logs everybody out
+		// Changing the address does not help past the total limit.
+		for i in 0..<WebAccess.maxTotalFailures { _ = access.login(ip: "10.0.1.\(i)", password: "x") }
+		XCTAssertTrue(access.login(ip: "10.0.2.1", password: "jine-heslo") == .locked)
 	}
 }

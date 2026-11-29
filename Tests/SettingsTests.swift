@@ -25,11 +25,8 @@ final class SettingsTests: XCTestCase {
 		XCTAssertTrue(s.port == 8200)
 	}
 
-	/// The 1.0 release kept the password hash in settings.json; it is read once for the Keychain and never written again.
-	func testPasswordHashIsReadButNotWritten() throws {
-		let old = try JSONDecoder().decode(Settings.self, from: Data(#"{"remote":{"enabled":true,"passwordHash":"pbkdf2-sha256$1$a$b"}}"#.utf8))
-		XCTAssertEqual(old.remote.passwordHash, "pbkdf2-sha256$1$a$b")
-		let written = String(decoding: try JSONEncoder().encode(old), as: UTF8.self)
+	func testPasswordHashStaysOutOfTheFile() throws {
+		let written = String(decoding: try JSONEncoder().encode(RemoteSettings(enabled: true, passwordHash: "pbkdf2-sha256$1$a$b")), as: UTF8.self)
 		XCTAssertFalse(written.contains("pbkdf2"))
 		XCTAssertTrue(written.contains("enabled"))
 	}

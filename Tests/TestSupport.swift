@@ -64,11 +64,21 @@ func freePort() -> Int {
 	return Int(UInt16(bigEndian: addr.sin_port))
 }
 
+/// A raw client socket to the local port that has sent the given bytes.
+func connectLoopback(_ port: Int, send text: String) -> Int32 {
+	let fd = socket(AF_INET, SOCK_STREAM, 0)
+	var addr = sockaddr_in(sin_len: UInt8(MemoryLayout<sockaddr_in>.size), sin_family: sa_family_t(AF_INET), sin_port: UInt16(port).bigEndian,
+	                       sin_addr: in_addr(s_addr: INADDR_LOOPBACK.bigEndian), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
+	_ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+	_ = Array(text.utf8).withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }
+	return fd
+}
+
 /// Serves a router on a free local port until `stop` is called.
-func serve(_ router: Router) async throws -> (port: Int, stop: @Sendable () -> Void) {
+func serve(_ router: Router, limits: HTTPServer.Limits = .init()) async throws -> (port: Int, stop: @Sendable () -> Void) {
 	let port = freePort()
 	let ready = AsyncStream<Void>.makeStream()
-	let server = HTTPServer(port: port, serverName: "test") { await router.handle($0) }
+	let server = HTTPServer(port: port, serverName: "test", limits: limits) { await router.handle($0) }
 	let task = Task { try? await server.run { ready.continuation.yield() } }
 	for await _ in ready.stream { break }
 	return (port, { task.cancel() })

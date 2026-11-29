@@ -4,8 +4,8 @@
 # Run by the "Build ffmpeg" phase of the app target; does nothing when the build is current.
 set -euo pipefail
 
-VERSION=9.0.2
-SHA256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+VERSION=9.1
+SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 URL="https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz"
 TARGET=26.0
 
@@ -41,6 +41,7 @@ export MACOSX_DEPLOYMENT_TARGET="$TARGET"
 	--disable-gpl --disable-nonfree --disable-autodetect \
 	--disable-shared --enable-static \
 	--disable-doc --disable-debug --disable-ffplay --disable-network \
+	--disable-protocols --enable-protocol=file,pipe \
 	--enable-ffmpeg --enable-ffprobe \
 	--enable-videotoolbox --enable-audiotoolbox \
 	--enable-zlib --enable-bzlib --enable-iconv
