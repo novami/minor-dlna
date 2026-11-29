@@ -58,7 +58,7 @@ private struct GeneralTab: View {
 			} header: {
 				Text("Aktualizace")
 			} footer: {
-				Text("Instalují se jen verze podepsané stejným vývojářem z GitHub Releases, s ověřeným kontrolním součtem.")
+				Text("Instalují se jen verze z GitHub Releases podepsané stejným vývojářem.")
 			}
 		}
 		.formStyle(.grouped)

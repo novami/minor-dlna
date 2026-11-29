@@ -15,6 +15,11 @@ nonisolated extension Store {
 			""", path, watched ? 0 : max(positionMs, 0), durationMs, watched, Int64(Date().timeIntervalSince1970))
 	}
 
+	/// The file counts as never played.
+	func clearPlayState(path: String) throws {
+		try writer.run("DELETE FROM play_state WHERE path = ?", path)
+	}
+
 	/// TVs seen so far, most recent first.
 	func renderers() throws -> [Renderer] {
 		try reader.query("SELECT udn, name, maker, model, location, ip, mac FROM renderer ORDER BY seen_at DESC") {

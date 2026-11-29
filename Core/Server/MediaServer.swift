@@ -184,6 +184,16 @@ actor MediaServer {
 
 	func search(_ query: String) -> [BrowseEntry] { running?.routes.catalog.search(query).map(BrowseEntry.init) ?? [] }
 
+	/// Marks an item as never played.
+	func forgetProgress(_ id: String) {
+		guard let routes = running?.routes, let path = routes.catalog.media(id.dropFirst())?.indexPath else { return }
+		do { try routes.store.clearPlayState(path: path) } catch {
+			AppLog.server.warning("clear progress: \(error, privacy: .public)")
+			return
+		}
+		routes.web.positionSaved()
+	}
+
 	// MARK: Play on TV
 
 	private var tv: TVController {

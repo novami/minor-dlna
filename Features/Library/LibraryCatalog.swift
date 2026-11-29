@@ -152,7 +152,7 @@ nonisolated struct LibraryCatalog: Sendable {
 			let ids = try db.query("""
 				SELECT i.id, i.title, IFNULL(i.episode_title, ''), IFNULL(m.title, ''), IFNULL(i.artist, '')
 				FROM item i LEFT JOIN show s ON s.id = i.show_id \(Self.movieMeta)
-				WHERE i.category != 'photos'
+				WHERE i.category != 'photos' ORDER BY \(Self.titleOrder)
 				""") { r in hit([1, 2, 3, 4].map { r.text($0) }.joined(separator: " ")) ? r.int64(0) : nil }.compactMap { $0 }
 			let found = ids.isEmpty ? [] : try items("", .recent, "i.id IN (\(ids.prefix(limit).map(String.init).joined(separator: ",")))",
 			                                         Self.titleOrder, 0, limit, [])

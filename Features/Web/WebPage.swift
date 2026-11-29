@@ -154,6 +154,11 @@ nonisolated enum WebPage {
 	    b.addEventListener('click', () => localID() === e.id ? localStop() : playingID() === e.id ? cmd('stop') : play(e, false));
 	    li.append(b);
 	    if (resume) { const s = el('button', 'Od začátku', 'plain'); s.addEventListener('click', () => play(e, true)); li.append(s); }
+	    if (e.watched || e.positionMs > 0) {
+	      const f = el('button', '↺', 'plain'); f.title = 'Označit jako nezhlédnuté'; f.setAttribute('aria-label', f.title);
+	      f.addEventListener('click', async () => { try { await api('/api/unwatch', { id: e.id }); reloadList(); } catch (err) { showError(err.message); } });
+	      li.append(f);
+	    }
 	  }
 	  return li;
 	}

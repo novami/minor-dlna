@@ -162,6 +162,9 @@ private struct EntryRow: View {
 		.contextMenu {
 			if entry.playable {
 				Button("Přehrát od začátku") { Task { await tv.play(entry, fromStart: true) } }.disabled(tv.selected == nil)
+				if entry.watched || entry.positionMs > 0 {
+					Button("Označit jako nezhlédnuté") { Task { await tv.forget(entry) } }
+				}
 			}
 		}
 		if entry.kind == .folder {
