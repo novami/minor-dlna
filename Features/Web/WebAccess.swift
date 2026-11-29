@@ -15,18 +15,13 @@ nonisolated struct RemoteSettings: Codable, Equatable, Sendable {
 		self.passwordHash = passwordHash
 	}
 
-	private enum CodingKeys: String, CodingKey { case enabled, passwordHash }
+	/// The hash is never part of settings.json.
+	private enum CodingKeys: String, CodingKey { case enabled }
 
-	/// `passwordHash` is only read, so a hash written by the 1.0 release can move to the Keychain.
 	init(from decoder: Decoder) throws {
 		let c = try decoder.container(keyedBy: CodingKeys.self)
 		enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-		passwordHash = try c.decodeIfPresent(String.self, forKey: .passwordHash) ?? ""
-	}
-
-	func encode(to encoder: Encoder) throws {
-		var c = encoder.container(keyedBy: CodingKeys.self)
-		try c.encode(enabled, forKey: .enabled)
+		passwordHash = ""
 	}
 
 	var active: Bool { enabled && !passwordHash.isEmpty }

@@ -71,6 +71,8 @@ final class DLNATests: XCTestCase {
 		let router = routes.router()
 		let state = await call(router, .get, "/api/state") // the Mac itself
 		XCTAssertEqual(state.status, .ok)
+		let page = await call(router, .get, "/")
+		XCTAssertTrue(page.text.hasPrefix("<!doctype html>") && page.text.contains("</html>"))
 		let logout = await call(router, .post, "/api/logout") // no CSRF header
 		XCTAssertEqual(logout.status, .forbidden)
 		let remote = await call(router, .get, "/api/state", ip: "192.168.1.5", host: "192.168.1.2:8200") // remote access is off

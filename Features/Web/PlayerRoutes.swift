@@ -43,7 +43,7 @@ nonisolated extension WebRoutes {
 			if plan.isDirect { return HTTPResponse(status: .found, headers: [.location: DIDL.mediaPath(o)]) }
 			guard let lease = await transcoder.acquire() else { return error(.serviceUnavailable, HLSSessions.errBusy) }
 			let start = seconds(q["t"])
-			let args = Transcoder.mp4Args(plan, o, path: path, start: start, hardware: transcoder.hardware)
+			let args = Transcoder.mp4Args(plan, o, path: path, start: start)
 			let session = TranscodeSession(title: o.title, client: req.remoteIP, plan: "web-" + plan.key)
 			return HTTPResponse(status: .ok, headers: [.contentType: plan.video == nil ? "audio/mp4" : "video/mp4", .cacheControl: "no-store"],
 			                body: .stream { [transcoder] writer in

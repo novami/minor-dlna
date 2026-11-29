@@ -45,10 +45,6 @@ final class AppModel {
 		AppDelegate.shutdown = { [server] in await server.stop() }
 		do {
 			settings = try SettingsStore.load()
-			// The 1.0 release kept the password hash in settings.json; it belongs in the Keychain.
-			if !settings.remote.passwordHash.isEmpty {
-				try? PasswordVault.save(settings.remote.passwordHash)
-			}
 			settings.remote.passwordHash = PasswordVault.load()
 		} catch {
 			// A damaged file is kept aside instead of being overwritten by the first change.
