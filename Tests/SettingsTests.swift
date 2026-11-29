@@ -7,7 +7,7 @@ final class SettingsTests: XCTestCase {
 		let url = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())/settings.json")
 		defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 		var s = Settings(name: "Obývák", port: 8300)
-		s.libraries = [Library(name: "Filmy", type: .movies, paths: ["/Volumes/Data/Filmy"])]
+		s.libraries = [Library(name: "Filmy", paths: ["/Volumes/Data/Filmy"])]
 		try SettingsStore.save(s, to: url)
 		XCTAssertTrue(try SettingsStore.load(from: url) == s)
 	}

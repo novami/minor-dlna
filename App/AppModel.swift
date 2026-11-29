@@ -214,20 +214,8 @@ final class AppModel {
 			settings.libraries[i].paths += paths
 		} else {
 			let name = URL(filePath: paths[0]).lastPathComponent
-			settings.libraries.append(Library(name: name, type: .movies, paths: paths))
+			settings.libraries.append(Library(name: name, paths: paths))
 		}
 		settings.libraries = LibraryBookmarks.refresh(settings.libraries)
-	}
-}
-
-extension LibraryType {
-	var label: String {
-		switch self {
-		case .movies: "Filmy"
-		case .shows: "Seriály"
-		case .videos: "Videa"
-		case .photos: "Fotky"
-		case .music: "Hudba"
-		}
 	}
 }

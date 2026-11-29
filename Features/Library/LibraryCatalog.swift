@@ -44,8 +44,9 @@ nonisolated struct CatalogObject: Sendable, Equatable {
 /// Browses the index. Object IDs never contain paths:
 ///
 ///	"0"             root
-///	"L<id>"         library, "L<id>/<view>" its views (all, recent, years, y<year>, folders, shows, dates, py<year>, pm<year>-<month>, artists, albums, genres)
-///	"D<id>"         folder
+///	"C<category>"   category, "C<category>/<view>" its views (all, shows, recent, years, genres, actors, folders, dates,
+///	                py<year>, pm<year>-<month>, artists, albums) and groups (y:<year>, g:<genre>, a:<actor>)
+///	"D<id>/<category>" folder, as far as it holds that category
 ///	"S<id>"         show, "S<id>/<season>" season
 ///	"A<id>" "B<id>" "G<id>"  artist, album, genre
 ///	"I<id>"         media item, served at /media/<id>.<ext>
@@ -69,14 +70,40 @@ nonisolated struct LibraryCatalog: Sendable {
 	static let classGenre = "object.container.genre.musicGenre"
 	static let classPhotoAlbum = "object.container.album.photoAlbum"
 
-	static func views(_ t: LibraryType) -> [(key: String, title: String)] {
-		switch t {
-		case .movies: [("all", "Všechny filmy"), ("recent", "Naposledy přidané"), ("years", "Podle roku"), ("folders", "Složky")]
-		case .shows: [("shows", "Seriály"), ("recent", "Naposledy přidané"), ("folders", "Složky")]
+	static func views(_ c: MediaCategory) -> [(key: String, title: String)] {
+		let groups = [("years", "Podle roku"), ("genres", "Podle žánru"), ("actors", "Podle herců"), ("folders", "Složky")]
+		return switch c {
+		case .movies: [("all", "Všechny filmy"), ("recent", "Naposledy přidané")] + groups
+		case .shows: [("shows", "Všechny seriály"), ("recent", "Naposledy přidané")] + groups
 		case .videos: [("folders", "Složky"), ("recent", "Naposledy přidané")]
 		case .photos: [("dates", "Podle data"), ("folders", "Složky")]
 		case .music: [("artists", "Interpreti"), ("albums", "Alba"), ("genres", "Žánry"), ("folders", "Složky")]
 		}
+	}
+
+	/// The views split by a property of movies and shows; without metadata some stay empty and are not listed.
+	private enum Facet: String {
+		case years, genres, actors
+
+		var prefix: String {
+			switch self {
+			case .years: "y:"
+			case .genres: "g:"
+			case .actors: "a:"
+			}
+		}
+
+		var column: String {
+			switch self {
+			case .years: "year"
+			case .genres: "genres"
+			case .actors: "cast"
+			}
+		}
+	}
+
+	private static func facet(_ c: MediaCategory, _ view: String) -> Facet? {
+		c == .movies || c == .shows ? Facet(rawValue: view) : nil
 	}
 
 	func metadata(_ id: String) throws(UPnPError) -> CatalogObject {
@@ -117,13 +144,13 @@ nonisolated struct LibraryCatalog: Sendable {
 		let hit = { (s: String) in let f = Self.fold(s); return words.allSatisfy { f.contains($0) } }
 		do {
 			let shows = try db.query("""
-				SELECT s.id, COALESCE(ms.title, s.name), COUNT(i.id), ms.id, ms.poster, ms.overview, ms.genres, s.name, s.library_id
+				SELECT s.id, COALESCE(ms.title, s.name), COUNT(i.id), ms.id, ms.poster, ms.overview, ms.genres, s.name
 				FROM show s JOIN item i ON i.show_id = s.id \(Self.showMeta) GROUP BY s.id ORDER BY COALESCE(ms.sort_title, s.sort_name)
-				""") { r in hit(r.text(1) + " " + r.text(7)) ? showContainer(r, parent: "L\(r.int64(8))/shows") : nil }.compactMap { $0 }
+				""") { r in hit(r.text(1) + " " + r.text(7)) ? showContainer(r, parent: "Cshows/shows") : nil }.compactMap { $0 }
 			let ids = try db.query("""
 				SELECT i.id, i.title, IFNULL(i.episode_title, ''), IFNULL(m.title, ''), IFNULL(i.artist, '')
 				FROM item i LEFT JOIN show s ON s.id = i.show_id \(Self.movieMeta)
-				WHERE (SELECT type FROM library WHERE id = i.library_id) IN ('movies', 'shows', 'videos', 'music')
+				WHERE i.category != 'photos'
 				""") { r in hit([1, 2, 3, 4].map { r.text($0) }.joined(separator: " ")) ? r.int64(0) : nil }.compactMap { $0 }
 			let found = ids.isEmpty ? [] : try items("", .recent, "i.id IN (\(ids.prefix(limit).map(String.init).joined(separator: ",")))",
 			                                         Self.titleOrder, 0, limit, [])
@@ -161,38 +188,32 @@ nonisolated struct LibraryCatalog: Sendable {
 		return (Array(all[from..<to]), all.count)
 	}
 
-	private func libID(_ l: IndexedLibrary) -> String { "L\(l.id)" }
+	private func categoryID(_ c: MediaCategory) -> String { "C\(c.rawValue)" }
+
+	/// The categories that have something to show.
+	private func categories() throws -> [MediaCategory] {
+		let used = Set(try db.query("SELECT DISTINCT category FROM item") { $0.text(0) })
+		return MediaCategory.allCases.filter { used.contains($0.rawValue) }
+	}
 
 	private func objectMetadata(_ id: String) throws -> CatalogObject {
-		if id == "0" { return container("0", "-1", "MinorDLNA", libraries.count) }
+		if id == "0" { return container("0", "-1", "MinorDLNA", try categories().count) }
 		var total: Int?
 		do { total = try list(id, 0, 1).1 } catch is IsItem {}
 		switch id.first {
-		case "L":
-			let (lib, v) = try parseLib(id)
-			if v.isEmpty { return container(id, "0", lib.library.name, total) }
-			var parent = libID(lib)
-			var title = Self.views(lib.type).first { $0.key == v }?.title ?? v
-			if v.hasPrefix("py") {
-				(parent, title) = (libID(lib) + "/dates", String(v.dropFirst(2)))
-			} else if v.hasPrefix("pm") {
-				(parent, title) = (libID(lib) + "/py" + v.dropFirst(2).prefix(4), Self.monthTitle(v.dropFirst(2)))
-			} else if v.hasPrefix("y") {
-				(parent, title) = (libID(lib) + "/years", String(v.dropFirst()))
-			}
-			return container(id, parent, title, total, v.hasPrefix("pm") ? Self.classPhotoAlbum : nil)
+		case "C":
+			return try categoryMetadata(id, total)
 		case "D":
 			let d = try dir(id)
 			return container(id, d.parentID, d.name, total)
 		case "S":
 			let (show, season) = try parseShow(id)
-			guard let (name, lib) = try db.one("SELECT name, library_id FROM show WHERE id = ?", show, map: { ($0.text(0), $0.int64(1)) }) else {
-				throw UPnPError.noSuchObject
-			}
+			guard let name = try db.one("SELECT name FROM show WHERE id = ?", show, map: { $0.text(0) }) else { throw UPnPError.noSuchObject }
 			if let season { return container(id, "S\(show)", Self.seasonTitle(season), total) }
+			let parent = "\(categoryID(.shows))/shows"
 			return try db.one("""
 				SELECT s.id, COALESCE(ms.title, s.name), ?, ms.id, ms.poster, ms.overview, ms.genres FROM show s \(Self.showMeta) WHERE s.id = ?
-				""", total ?? 0, show) { showContainer($0, parent: "L\(lib)/shows") } ?? container(id, "L\(lib)/shows", name, total)
+				""", total ?? 0, show) { showContainer($0, parent: parent) } ?? container(id, parent, name, total)
 		case "A", "B", "G":
 			return try musicMetadata(id, total)
 		case "I":
@@ -203,14 +224,31 @@ nonisolated struct LibraryCatalog: Sendable {
 		}
 	}
 
+	private func categoryMetadata(_ id: String, _ total: Int?) throws -> CatalogObject {
+		let (c, v) = try parseCategory(id)
+		if v.isEmpty { return container(id, "0", c.title, total) }
+		let base = categoryID(c)
+		var parent = base
+		var title = Self.views(c).first { $0.key == v }?.title ?? v
+		if v.hasPrefix("py") {
+			(parent, title) = (base + "/dates", String(v.dropFirst(2)))
+		} else if v.hasPrefix("pm") {
+			(parent, title) = (base + "/py" + v.dropFirst(2).prefix(4), Self.monthTitle(v.dropFirst(2)))
+		} else if let f = [Facet.years, .genres, .actors].first(where: { v.hasPrefix($0.prefix) }) {
+			(parent, title) = ("\(base)/\(f.rawValue)", String(v.dropFirst(2)))
+		}
+		return container(id, parent, title, total, v.hasPrefix("pm") ? Self.classPhotoAlbum : nil)
+	}
+
 	private func list(_ id: String, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
-		if id == "0" { return page(libraries.map { container(libID($0), "0", $0.library.name, nil) }, start, count) }
+		if id == "0" { return page(try categories().map { container(categoryID($0), "0", $0.title, nil) }, start, count) }
 		switch id.first {
-		case "L":
-			let (lib, v) = try parseLib(id)
-			return try libChildren(lib, id, v, start, count)
+		case "C":
+			let (c, v) = try parseCategory(id)
+			return try categoryChildren(c, id, v, start, count)
 		case "D":
-			return try dirChildren(id, try dir(id).id, start, count)
+			let d = try dir(id)
+			return try dirChildren(id, d.id, d.category, start, count)
 		case "S":
 			let (show, season) = try parseShow(id)
 			if let season {
@@ -228,96 +266,139 @@ nonisolated struct LibraryCatalog: Sendable {
 		}
 	}
 
-	private func libChildren(_ lib: IndexedLibrary, _ id: String, _ v: String, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
+	private func categoryChildren(_ c: MediaCategory, _ id: String, _ v: String, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
+		let base = categoryID(c), cat = c.rawValue
+		if let f = Self.facet(c, v) { return page(try facetGroups(c, f), start, count) }
 		switch v {
 		case "":
-			return page(Self.views(lib.type).map { container("\(id)/\($0.key)", id, $0.title, nil) }, start, count)
+			let views = try Self.views(c).filter { view in try Self.facet(c, view.key).map { try !facetValues(c, $0).isEmpty } ?? true }
+			return page(views.map { container("\(id)/\($0.key)", id, $0.title, nil) }, start, count)
 		case "folders":
-			return try folders(lib, id, start, count)
-		case "all":
-			return try itemPage(id, .movie, "i.library_id = ?", Self.titleOrder, start, count, [lib.id])
+			return try folders(c, id, start, count)
+		case "all" where c == .movies:
+			return try itemPage(id, .movie, "i.category = ?", Self.titleOrder, start, count, [cat])
 		case "recent":
 			guard start < Self.recentLimit else { return ([], Self.recentLimit) }
 			let n = count == 0 ? Self.recentLimit - start : min(count, Self.recentLimit - start)
-			let (objs, total) = try itemPage(id, .recent, "i.library_id = ?", "i.added_at DESC, i.id DESC", start, n, [lib.id])
+			let (objs, total) = try itemPage(id, .recent, "i.category = ?", "i.added_at DESC, i.id DESC", start, n, [cat])
 			return (objs, min(total, Self.recentLimit))
-		case "years":
-			return try groups(id, "SELECT year, COUNT(*) FROM item WHERE library_id = ? AND year IS NOT NULL GROUP BY year ORDER BY year DESC",
-			                  [lib.id], start, count) { ("\(libID(lib))/y\($0)", String($0)) }
-		case "shows":
-			return page(try db.query("""
-				SELECT s.id, COALESCE(ms.title, s.name), COUNT(i.id), ms.id, ms.poster, ms.overview, ms.genres
-				FROM show s JOIN item i ON i.show_id = s.id \(Self.showMeta)
-				WHERE s.library_id = ? GROUP BY s.id ORDER BY COALESCE(ms.sort_title, s.sort_name)
-				""", lib.id) { r in showContainer(r, parent: id) }, start, count)
-		case "dates":
+		case "shows" where c == .shows:
+			return page(try shows(parent: id), start, count)
+		case "dates" where c == .photos:
 			return try groups(id, """
 				SELECT CAST(strftime('%Y', taken_at, 'unixepoch', 'localtime') AS INTEGER) y, COUNT(*)
-				FROM item WHERE library_id = ? AND taken_at IS NOT NULL GROUP BY y ORDER BY y DESC
-				""", [lib.id], start, count) { ("\(libID(lib))/py\($0)", String($0)) }
-		case "artists":
+				FROM item WHERE category = ? AND taken_at IS NOT NULL GROUP BY y ORDER BY y DESC
+				""", [cat], start, count) { ("\(base)/py\($0)", String($0)) }
+		case "artists" where c == .music:
 			return try named(id, "A", """
 				SELECT ar.id, ar.name, COUNT(DISTINCT i.album_id) FROM artist ar JOIN item i ON i.artist_id = ar.id
-				WHERE ar.library_id = ? GROUP BY ar.id ORDER BY ar.sort_name
-				""", [lib.id], start, count, Self.classArtist)
-		case "genres":
+				GROUP BY ar.id ORDER BY ar.sort_name
+				""", [], start, count, Self.classArtist)
+		case "genres" where c == .music:
 			return try named(id, "G", """
 				SELECT g.id, g.name, COUNT(DISTINCT i.album_id) FROM genre g JOIN item i ON i.genre_id = g.id
-				WHERE g.library_id = ? GROUP BY g.id ORDER BY g.sort_name
-				""", [lib.id], start, count, Self.classGenre)
-		case "albums":
-			return try albums(id, "al.library_id = ?", "al.sort_title", [lib.id], start, count)
+				GROUP BY g.id ORDER BY g.sort_name
+				""", [], start, count, Self.classGenre)
+		case "albums" where c == .music:
+			return try albums(id, "1", "al.sort_title", [], start, count)
 		default:
-			if v.hasPrefix("y"), let year = Int(v.dropFirst()) {
-				return try itemPage(id, .movie, "i.library_id = ? AND i.year = ?", Self.titleOrder, start, count, [lib.id, year])
+			if let f = [Facet.years, .genres, .actors].first(where: { v.hasPrefix($0.prefix) }), c == .movies || c == .shows {
+				guard let ids = try facetValues(c, f)[String(v.dropFirst(2))] else { throw UPnPError.noSuchObject }
+				let list = ids.map(String.init).joined(separator: ",")
+				if c == .shows { return page(try shows(parent: id, filter: "s.id IN (\(list))"), start, count) }
+				return try itemPage(id, .movie, "i.id IN (\(list))", Self.titleOrder, start, count, [])
 			}
-			if v.hasPrefix("py"), let y = Int(v.dropFirst(2)) {
+			if c == .photos, v.hasPrefix("py"), let y = Int(v.dropFirst(2)) {
 				let (from, to) = (Self.localDate(y, 1), Self.localDate(y + 1, 1))
 				return try groups(id, """
 					SELECT CAST(strftime('%m', taken_at, 'unixepoch', 'localtime') AS INTEGER) m, COUNT(*)
-					FROM item WHERE library_id = ? AND taken_at >= ? AND taken_at < ? GROUP BY m ORDER BY m
-					""", [lib.id, from, to], start, count, Self.classPhotoAlbum) {
+					FROM item WHERE category = ? AND taken_at >= ? AND taken_at < ? GROUP BY m ORDER BY m
+					""", [cat, from, to], start, count, Self.classPhotoAlbum) {
 					let ym = String(format: "%04d-%02d", y, $0)
-					return ("\(libID(lib))/pm\(ym)", Self.monthTitle(Substring(ym)))
+					return ("\(base)/pm\(ym)", Self.monthTitle(Substring(ym)))
 				}
 			}
-			if v.hasPrefix("pm"), let (y, m) = Self.parseYM(v.dropFirst(2)) {
+			if c == .photos, v.hasPrefix("pm"), let (y, m) = Self.parseYM(v.dropFirst(2)) {
 				let from = Self.localDate(y, m), to = m == 12 ? Self.localDate(y + 1, 1) : Self.localDate(y, m + 1)
-				return try itemPage(id, .folder, "i.library_id = ? AND i.taken_at >= ? AND i.taken_at < ?", "i.taken_at, i.sort_title",
-				                    start, count, [lib.id, from, to])
+				return try itemPage(id, .folder, "i.category = ? AND i.taken_at >= ? AND i.taken_at < ?", "i.taken_at, i.sort_title",
+				                    start, count, [cat, from, to])
 			}
 			throw UPnPError.noSuchObject
 		}
 	}
 
-	/// The single root's contents, or one container per configured folder.
-	private func folders(_ lib: IndexedLibrary, _ id: String, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
-		if lib.paths.count == 1 {
-			guard let root = try db.one("SELECT id FROM dir WHERE library_id = ? AND root = ? AND rel = ''", lib.id, lib.paths[0], map: { $0.int64(0) })
-			else { return ([], 0) }
-			return try dirChildren(id, root, start, count)
-		}
-		let roots = try db.query("SELECT id, name, root FROM dir WHERE library_id = ? AND parent_id IS NULL", lib.id) {
-			(container("D\($0.int64(0))", id, $0.text(1), nil), $0.text(2))
-		}
-		let order = { (root: String) in lib.paths.firstIndex(of: root) ?? .max }
-		return page(roots.sorted { order($0.1) < order($1.1) }.map(\.0), start, count)
+	private func shows(parent: String, filter: String = "1") throws -> [CatalogObject] {
+		try db.query("""
+			SELECT s.id, COALESCE(ms.title, s.name), COUNT(i.id), ms.id, ms.poster, ms.overview, ms.genres
+			FROM show s JOIN item i ON i.show_id = s.id \(Self.showMeta)
+			WHERE \(filter) GROUP BY s.id ORDER BY COALESCE(ms.sort_title, s.sort_name)
+			""") { r in showContainer(r, parent: parent) }
 	}
 
-	private func dirChildren(_ id: String, _ dirID: Int64, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
-		let nDirs = try db.one("SELECT COUNT(*) FROM dir WHERE parent_id = ?", dirID) { $0.int(0) } ?? 0
+	/// Value of the facet (a year, genre or actor) → ids of the movies or shows that have it.
+	private func facetValues(_ c: MediaCategory, _ f: Facet) throws -> [String: [Int64]] {
+		let sql = c == .movies
+			? """
+				SELECT i.id, \(f == .years ? "COALESCE(m.year, i.year)" : "m.\(f.column)") FROM item i \(Self.movieMeta)
+				WHERE i.category = 'movies'
+				"""
+			: "SELECT s.id, ms.\(f.column) FROM show s \(Self.showMeta)"
+		var out: [String: [Int64]] = [:]
+		for (id, text) in try db.query(sql, map: { ($0.int64(0), $0.optText(1)) }) {
+			for value in Set(text?.components(separatedBy: ", ") ?? []) where !value.isEmpty { out[value, default: []].append(id) }
+		}
+		return out
+	}
+
+	/// Newest years first, genres and actors by name.
+	private func facetGroups(_ c: MediaCategory, _ f: Facet) throws -> [CatalogObject] {
+		let values = try facetValues(c, f)
+		let sorted = f == .years ? values.keys.sorted(by: >) : values.keys.sorted { Names.sortKey($0) < Names.sortKey($1) }
+		let parent = "\(categoryID(c))/\(f.rawValue)"
+		return sorted.map { container("\(categoryID(c))/\(f.prefix)\($0)", parent, $0, values[$0]?.count) }
+	}
+
+	/// Folders that hold items of the category, directly or deeper.
+	private static let usedDirs = """
+		WITH RECURSIVE used (id) AS (SELECT dir_id FROM item WHERE category = ?
+		UNION SELECT d.parent_id FROM dir d JOIN used u ON d.id = u.id WHERE d.parent_id IS NOT NULL)
+		"""
+
+	/// Added folders that hold items of the category, in the order of the settings.
+	private func roots(_ c: MediaCategory) throws -> [(id: Int64, name: String)] {
+		let order = libraries.flatMap { lib in lib.paths.map { "\(lib.id)\0\($0)" } }
+		return try db.query("""
+			\(Self.usedDirs) SELECT id, name, library_id, root FROM dir WHERE parent_id IS NULL AND id IN used
+			""", c.rawValue) { (id: $0.int64(0), name: $0.text(1), at: order.firstIndex(of: "\($0.int64(2))\0\($0.text(3))") ?? .max) }
+			.sorted { $0.at < $1.at }
+			.map { ($0.id, $0.name) }
+	}
+
+	/// The single root's contents, or one container per added folder.
+	private func folders(_ c: MediaCategory, _ id: String, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
+		let roots = try roots(c)
+		if roots.count == 1 { return try dirChildren(id, roots[0].id, c, start, count) }
+		return page(roots.map { container("D\($0.id)/\(c.rawValue)", id, $0.name, nil) }, start, count)
+	}
+
+	private func dirChildren(_ id: String, _ dirID: Int64, _ c: MediaCategory, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
+		let args: [any SQLBindable] = [c.rawValue, dirID]
+		let sub = "FROM dir WHERE parent_id = ? AND id IN used"
+		let nDirs = try db.query("\(Self.usedDirs) SELECT COUNT(*) \(sub)", args) { $0.int(0) }.first ?? 0
 		var out: [CatalogObject] = []
 		if start < nDirs {
 			let limit = count > 0 ? min(nDirs - start, count) : nDirs - start
-			out = try db.query("SELECT id, name FROM dir WHERE parent_id = ? ORDER BY sort_name LIMIT ? OFFSET ?", dirID, limit, start) {
-				container("D\($0.int64(0))", id, $0.text(1), nil)
+			out = try db.query("\(Self.usedDirs) SELECT id, name \(sub) ORDER BY sort_name LIMIT ? OFFSET ?", args + [limit, start]) {
+				container("D\($0.int64(0))/\(c.rawValue)", id, $0.text(1), nil)
 			}
 		}
+		let filter = "i.dir_id = ? AND i.category = ?"
+		let itemArgs: [any SQLBindable] = [dirID, c.rawValue]
 		let itemCount = count > 0 ? count - out.count : 0
 		if count > 0, itemCount == 0 { // page filled by folders; still need the total
-			return (out, nDirs + (try db.one("SELECT COUNT(*) FROM item WHERE dir_id = ?", dirID) { $0.int(0) } ?? 0))
+			return (out, nDirs + (try db.query("SELECT COUNT(*) FROM item i WHERE \(filter)", itemArgs) { $0.int(0) }.first ?? 0))
 		}
-		let (items, nItems) = try itemPage(id, .folder, "i.dir_id = ?", "i.sort_title", max(start - nDirs, 0), itemCount, [dirID])
+		let (items, nItems) = try itemPage(id, .folder, filter, "i.sort_title", max(start - nDirs, 0), itemCount, itemArgs)
 		return (out + items, nDirs + nItems)
 	}
 
@@ -352,14 +433,11 @@ nonisolated struct LibraryCatalog: Sendable {
 		switch id.first {
 		case "A", "G":
 			let table = id.first == "A" ? "artist" : "genre"
-			guard let (name, lib) = try db.one("SELECT name, library_id FROM \(table) WHERE id = ?", n, map: { ($0.text(0), $0.int64(1)) }) else {
-				throw UPnPError.noSuchObject
-			}
-			return container(id, "L\(lib)/\(table)s", name, total, id.first == "A" ? Self.classArtist : Self.classGenre)
+			guard let name = try db.one("SELECT name FROM \(table) WHERE id = ?", n, map: { $0.text(0) }) else { throw UPnPError.noSuchObject }
+			return container(id, "\(categoryID(.music))/\(table)s", name, total, id.first == "A" ? Self.classArtist : Self.classGenre)
 		default:
-			guard var o = try albums("", "al.id = ?", "al.id", [n], 0, 1).0.first,
-			      let lib = try db.one("SELECT library_id FROM album WHERE id = ?", n, map: { $0.int64(0) }) else { throw UPnPError.noSuchObject }
-			o.parentID = "L\(lib)/albums"
+			guard var o = try albums("", "al.id = ?", "al.id", [n], 0, 1).0.first else { throw UPnPError.noSuchObject }
+			o.parentID = "\(categoryID(.music))/albums"
 			if let total { o.childCount = total }
 			return o
 		}
@@ -395,14 +473,15 @@ nonisolated struct LibraryCatalog: Sendable {
 			SELECT i.id, i.library_id, i.dir_id, i.path, i.name, i.size, i.mtime, i.title, i.year, i.season, i.episode,
 			i.episode_title, i.duration_ms, i.width, i.height, s.name, i.taken_at, i.artist, al.title, g.name, i.track, i.subtitle,
 			i.orientation, i.has_art, i.container, i.video_codec, i.audio_codec, i.pix_fmt, i.audio_channels,
-			m.id, m.title, m.year, m.overview, m.genres, m.director, m.cast, m.poster, ms.title, p.position_ms, p.watched
+			m.id, m.title, m.year, m.overview, m.genres, m.director, m.cast, m.poster, ms.title, p.position_ms, p.watched, i.category
 			FROM item i LEFT JOIN show s ON s.id = i.show_id LEFT JOIN album al ON al.id = i.album_id LEFT JOIN genre g ON g.id = i.genre_id
 			LEFT JOIN play_state p ON p.path = i.path
 			\(Self.movieMeta) \(Self.showMeta)
 			WHERE \(filter) ORDER BY \(order) LIMIT ? OFFSET ?
 			""", args + [limit, start]) { r in
-			let id = r.int64(0), name = r.text(4)
-			var o = CatalogObject(id: "I\(id)", parentID: parent.isEmpty ? "D\(r.int64(2))" : parent, title: r.text(7), isContainer: false)
+			let id = r.int64(0), name = r.text(4), category = MediaCategory(rawValue: r.text(40)) ?? .videos
+			let folder = "D\(r.int64(2))/\(category.rawValue)"
+			var o = CatalogObject(id: "I\(id)", parentID: parent.isEmpty ? folder : parent, title: r.text(7), isContainer: false)
 			o.path = r.text(3)
 			o.format = MediaFormat.lookup(name)
 			o.size = r.int64(5)
@@ -435,10 +514,8 @@ nonisolated struct LibraryCatalog: Sendable {
 				o.cast = r.optText(35)?.components(separatedBy: ", ") ?? []
 				if r.bool(36) { o.poster = mid }
 			}
-			if let lib = libraries.first(where: { $0.id == r.int64(1) }) {
-				o.title = Self.displayTitle(lib.type, tc, o.title, year: o.year, show: r.optText(37) ?? r.optText(15), season: r.optInt(9) ?? 0,
-				                            episode: r.optInt(10) ?? 0, episodeTitle: r.optText(11))
-			}
+			o.title = Self.displayTitle(category, tc, o.title, year: o.year, show: r.optText(37) ?? r.optText(15), season: r.optInt(9) ?? 0,
+			                            episode: r.optInt(10) ?? 0, episodeTitle: r.optText(11))
 			return o
 		}
 	}
@@ -446,7 +523,7 @@ nonisolated struct LibraryCatalog: Sendable {
 	/// Matched metadata of a movie (file title|year) or a show (name|); join after item i, show s.
 	static let movieMeta = """
 		LEFT JOIN title_match m ON m.kind = 'movies' AND m.status IN (1, 2) AND m.query = i.title || '|' || IFNULL(i.year, '')
-		AND (SELECT type FROM library WHERE id = i.library_id) = 'movies'
+		AND i.category = 'movies'
 		"""
 	static let showMeta = "LEFT JOIN title_match ms ON ms.kind = 'shows' AND ms.status IN (1, 2) AND ms.query = s.name || '|'"
 	/// Movies sort by their matched (Czech) title.
@@ -460,10 +537,10 @@ nonisolated struct LibraryCatalog: Sendable {
 		return o
 	}
 
-	private static func displayTitle(_ t: LibraryType, _ tc: TitleContext, _ title: String, year: Int?, show: String?,
+	private static func displayTitle(_ c: MediaCategory, _ tc: TitleContext, _ title: String, year: Int?, show: String?,
 	                                 season: Int, episode: Int, episodeTitle: String?) -> String {
-		if t == .movies, let year { return "\(title) (\(year))" }
-		guard t == .shows, let show else { return title }
+		if c == .movies, let year { return "\(title) (\(year))" }
+		guard c == .shows, let show else { return title }
 		var code = String(format: "S%02dE%02d", season, episode)
 		switch tc {
 		case .season: code = String(format: "%02d.", episode)
@@ -475,10 +552,10 @@ nonisolated struct LibraryCatalog: Sendable {
 
 	// MARK: IDs
 
-	private func parseLib(_ id: String) throws -> (IndexedLibrary, String) {
+	private func parseCategory(_ id: String) throws -> (MediaCategory, String) {
 		let parts = id.dropFirst().split(separator: "/", maxSplits: 1)
-		guard let n = parts.first.flatMap({ Int64($0) }), let lib = libraries.first(where: { $0.id == n }) else { throw UPnPError.noSuchObject }
-		return (lib, parts.count > 1 ? String(parts[1]) : "")
+		guard let c = parts.first.flatMap({ MediaCategory(rawValue: String($0)) }) else { throw UPnPError.noSuchObject }
+		return (c, parts.count > 1 ? String(parts[1]) : "")
 	}
 
 	private func parseShow(_ id: String) throws -> (Int64, Int?) {
@@ -489,18 +566,17 @@ nonisolated struct LibraryCatalog: Sendable {
 		return (show, season)
 	}
 
-	private func dir(_ id: String) throws -> (id: Int64, name: String, parentID: String) {
-		guard let n = Int64(id.dropFirst()),
-		      let (libID, name, parent, parentRel) = try db.one("""
-		      	SELECT d.library_id, d.name, d.parent_id, p.rel FROM dir d LEFT JOIN dir p ON p.id = d.parent_id WHERE d.id = ?
-		      	""", n, map: { ($0.int64(0), $0.text(1), $0.optInt(2), $0.optText(3)) }),
-		      let lib = libraries.first(where: { $0.id == libID }) else { throw UPnPError.noSuchObject }
+	private func dir(_ id: String) throws -> (id: Int64, name: String, category: MediaCategory, parentID: String) {
+		let parts = id.dropFirst().split(separator: "/")
+		guard parts.count == 2, let n = Int64(parts[0]), let c = MediaCategory(rawValue: String(parts[1])),
+		      let (name, parent, parentIsRoot) = try db.one("""
+		      	SELECT d.name, d.parent_id, p.parent_id IS NULL FROM dir d LEFT JOIN dir p ON p.id = d.parent_id WHERE d.id = ?
+		      	""", n, map: { ($0.text(0), $0.optInt(1), $0.bool(2)) }) else { throw UPnPError.noSuchObject }
 		// With one folder its root is the "folders" view itself, so its children point there.
-		let folders = "\(self.libID(lib))/folders"
-		// parentRel is nil for a root folder, "" for the library root itself.
-		// swiftlint:disable:next empty_string
-		guard let parent, !(lib.paths.count == 1 && parentRel == "") else { return (n, name, folders) }
-		return (n, name, "D\(parent)")
+		let folders = "\(categoryID(c))/folders"
+		guard let parent else { return (n, name, c, folders) }
+		if parentIsRoot, try roots(c).count == 1 { return (n, name, c, folders) }
+		return (n, name, c, "D\(parent)/\(c.rawValue)")
 	}
 
 	// MARK: Dates
@@ -527,12 +603,14 @@ nonisolated struct LibraryCatalog: Sendable {
 	}
 }
 
-nonisolated extension LibraryType {
-	func accepts(_ kind: MediaKind) -> Bool {
+nonisolated extension MediaCategory {
+	var title: String {
 		switch self {
-		case .movies, .shows, .videos: kind == .video
-		case .photos: kind == .image
-		case .music: kind == .audio
+		case .movies: "Filmy"
+		case .shows: "Seriály"
+		case .videos: "Videa"
+		case .photos: "Fotky"
+		case .music: "Hudba"
 		}
 	}
 }

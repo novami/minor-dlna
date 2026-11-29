@@ -5,12 +5,12 @@ import Synchronization
 nonisolated struct IndexedLibrary: Sendable {
 	let id: Int64
 	let library: Library
-	var type: LibraryType { library.type }
 	var paths: [String] { library.paths }
 }
 
 /// What the file name (and later the file itself) says about an item.
 nonisolated struct Described: Sendable {
+	var category = MediaCategory.videos
 	var title = ""
 	var sortTitle = ""
 	var year: Int?
@@ -166,6 +166,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 		var size: Int64
 		var mtime: Int64
 		var subtitle: String?
+		var category: String
 	}
 
 	func scan(_ lib: IndexedLibrary) throws -> Stats {
@@ -203,20 +204,27 @@ nonisolated final class LibraryScanner: BackgroundService {
 				}
 				guard type == .typeRegular else { continue }
 				let relDir = (rel as NSString).deletingLastPathComponent
-				if lib.type.accepts(.video), name.lowercased().hasSuffix(".srt") {
+				if name.lowercased().hasSuffix(".srt") {
 					srts[(path as NSString).deletingLastPathComponent, default: []].append(name)
 					continue
 				}
-				guard let format = MediaFormat.lookup(name), lib.type.accepts(format.kind) else { continue }
+				guard let format = MediaFormat.lookup(name) else { continue }
 				if mtime > cutoff { recent = true }
-				var f = Found(root: root, relDir: relDir, path: path, format: format,
-				              size: (attrs[.size] as? NSNumber)?.int64Value ?? 0, mtime: Int64(mtime.timeIntervalSince1970))
-				// Described only when new or changed, outside the write transaction.
-				if let e = known[path], e.size == f.size, e.mtime == f.mtime {} else {
-					f.meta = Self.describe(lib.type, path: path, rel: rel, mtime: mtime)
-				}
-				files.append(f)
+				files.append(Found(root: root, relDir: relDir, path: path, format: format,
+				                   size: (attrs[.size] as? NSNumber)?.int64Value ?? 0, mtime: Int64(mtime.timeIntervalSince1970)))
 			}
+		}
+		let folders = Self.folderContents(files)
+		// Cover art next to videos or music is not a photo.
+		files.removeAll { $0.format.kind == .image && Names.isArtwork($0.path) && folders[Self.folder($0)]?.playable == true }
+		for i in files.indices {
+			let f = files[i], c = folders[Self.folder(f)] ?? .init()
+			let rel = f.relDir.isEmpty ? (f.path as NSString).lastPathComponent : f.relDir + "/" + (f.path as NSString).lastPathComponent
+			let category = Self.categorize(f.format.kind, root: f.root, rel: rel, mostlyPhotos: c.photos > c.videos)
+			// Described only when new or changed (or moved to another category by its neighbours), outside the write transaction.
+			if let e = known[f.path], e.size == f.size, e.mtime == f.mtime, e.category == category.rawValue { continue }
+			files[i].meta = Self.describe(category, root: f.root, path: f.path, rel: rel,
+			                              mtime: Date(timeIntervalSince1970: TimeInterval(f.mtime)))
 		}
 		for i in files.indices {
 			files[i].subtitle = Self.matchSubtitle(files[i].path, srts[(files[i].path as NSString).deletingLastPathComponent] ?? [])
@@ -231,10 +239,50 @@ nonisolated final class LibraryScanner: BackgroundService {
 	}
 
 	private func existing(_ libID: Int64, _ db: Database) throws -> [String: Existing] {
-		let rows = try db.query("SELECT id, path, size, mtime, subtitle FROM item WHERE library_id = ?", libID) {
-			($0.text(1), Existing(id: $0.int64(0), size: $0.int64(2), mtime: $0.int64(3), subtitle: $0.optText(4)))
+		let rows = try db.query("SELECT id, path, size, mtime, subtitle, category FROM item WHERE library_id = ?", libID) {
+			($0.text(1), Existing(id: $0.int64(0), size: $0.int64(2), mtime: $0.int64(3), subtitle: $0.optText(4), category: $0.text(5)))
 		}
 		return Dictionary(rows, uniquingKeysWith: { a, _ in a })
+	}
+
+	struct FolderContent {
+		var videos = 0, photos = 0, audio = 0
+		var playable: Bool { videos + audio > 0 }
+	}
+
+	private static func folder(_ f: Found) -> String { (f.path as NSString).deletingLastPathComponent }
+
+	private static func folderContents(_ files: [Found]) -> [String: FolderContent] {
+		var out: [String: FolderContent] = [:]
+		for f in files {
+			switch f.format.kind {
+			case .video: out[folder(f), default: .init()].videos += 1
+			case .audio: out[folder(f), default: .init()].audio += 1
+			case .image: if !Names.isArtwork(f.path) { out[folder(f), default: .init()].photos += 1 }
+			}
+		}
+		return out
+	}
+
+	/// Audio is music and images are photos. A video is an episode by its name or folder, else a movie when the name
+	/// has a year, unless it comes from a camera or lies among photos.
+	static func categorize(_ kind: MediaKind, root: String, rel: String, mostlyPhotos: Bool) -> MediaCategory {
+		switch kind {
+		case .audio: return .music
+		case .image: return .photos
+		case .video:
+			if mostlyPhotos { return .videos }
+			if episode(root: root, rel: rel) != nil { return .shows }
+			let name = (rel as NSString).lastPathComponent
+			return Names.movie(name).year > 0 && !Names.isCameraFile(name) ? .movies : .videos
+		}
+	}
+
+	/// The added folder may be the show itself ("Show/Season 1/…" is then only "Season 1/…").
+	private static func episode(root: String, rel: String) -> Names.Episode? {
+		let rel = rel.precomposedStringWithCanonicalMapping
+		let rootName = (root as NSString).lastPathComponent.precomposedStringWithCanonicalMapping
+		return Names.episode(rel) ?? Names.episode(rootName + "/" + rel)
 	}
 
 	/// "<video>.srt" or "<video>.<lang>.srt", Czech preferred.
@@ -290,7 +338,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 				return id
 			}
 
-			var entities = Entities(db: db, libID: lib.id)
+			var entities = Entities(db: db)
 			let now = Int64(Date().timeIntervalSince1970)
 			for f in files {
 				let dirID = try ensureDir(f.root, f.relDir)
@@ -307,12 +355,12 @@ nonisolated final class LibraryScanner: BackgroundService {
 				let cols: [any SQLBindable] = [dirID, f.size, f.mtime, m.title, Names.sortKey(m.sortTitle), m.year, ref.show,
 				                               m.season, m.episode, m.episodeTitle, m.taken.map { Int64($0.timeIntervalSince1970) },
 				                               m.width, m.height, m.orientation, m.artist, ref.artist, ref.album, ref.genre,
-				                               m.disc, m.track, m.hasArt, f.subtitle]
+				                               m.disc, m.track, m.hasArt, f.subtitle, m.category.rawValue]
 				if let old {
 					try db.run("""
 						UPDATE item SET dir_id = ?, size = ?, mtime = ?, title = ?, sort_title = ?, year = ?, show_id = ?, season = ?,
 						episode = ?, episode_title = ?, taken_at = ?, width = ?, height = ?, orientation = ?, artist = ?, artist_id = ?,
-						album_id = ?, genre_id = ?, disc = ?, track = ?, has_art = ?, subtitle = ?, probed = 0 WHERE id = ?
+						album_id = ?, genre_id = ?, disc = ?, track = ?, has_art = ?, subtitle = ?, category = ?, probed = 0 WHERE id = ?
 						""", cols + [old.id])
 					st.updated += 1
 				} else {
@@ -320,8 +368,8 @@ nonisolated final class LibraryScanner: BackgroundService {
 					try db.run("""
 						INSERT INTO item (dir_id, size, mtime, title, sort_title, year, show_id, season, episode, episode_title,
 						taken_at, width, height, orientation, artist, artist_id, album_id, genre_id, disc, track, has_art, subtitle,
-						library_id, path, name, mime, added_at)
-						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+						category, library_id, path, name, mime, added_at)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 						""", cols + [lib.id, f.path, (f.path as NSString).lastPathComponent, f.format.mime, firstScan ? f.mtime : now])
 					st.added += 1
 				}
@@ -336,7 +384,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 			for (_, id) in dirs where !used.contains(id) && !missingRoots.contains(dirRoots[id] ?? "") {
 				try db.run("DELETE FROM dir WHERE id = ?", id)
 			}
-			try pruneEntities([lib.id])
+			try pruneEntities()
 			return st
 		}
 	}
@@ -345,7 +393,6 @@ nonisolated final class LibraryScanner: BackgroundService {
 		var id: Int64
 		var path: String
 		var rel: String
-		var libID: Int64
 		var music: Bool
 	}
 
@@ -354,11 +401,11 @@ nonisolated final class LibraryScanner: BackgroundService {
 	func probePending(for budget: Duration) async -> Bool {
 		guard prober.available else { return false }
 		let deadline = ContinuousClock.now + budget
-		var touched: Set<Int64> = []
+		var touched = false
 		defer {
-			if !touched.isEmpty {
+			if touched {
 				do {
-					try store.writer.transaction { try pruneEntities(touched) }
+					try store.writer.transaction { try pruneEntities() }
 					onChange(try store.bumpUpdateID())
 				} catch {
 					AppLog.library.error("probe finish failed: \(error, privacy: .public)")
@@ -369,13 +416,12 @@ nonisolated final class LibraryScanner: BackgroundService {
 			let jobs: [ProbeJob]
 			do {
 				jobs = try store.reader.query("""
-					SELECT i.id, i.path, d.root, i.library_id, l.type FROM item i
-					JOIN dir d ON d.id = i.dir_id JOIN library l ON l.id = i.library_id
+					SELECT i.id, i.path, d.root, i.category FROM item i JOIN dir d ON d.id = i.dir_id
 					WHERE i.probed = 0 AND (i.mime LIKE 'video/%' OR i.mime LIKE 'audio/%') LIMIT 32
 					""") { r in
 					let path = r.text(1), root = r.text(2)
-					return ProbeJob(id: r.int64(0), path: path, rel: String(path.dropFirst(root.count + 1)), libID: r.int64(3),
-					                music: r.text(4) == LibraryType.music.rawValue)
+					return ProbeJob(id: r.int64(0), path: path, rel: String(path.dropFirst(root.count + 1)),
+					                music: r.text(3) == MediaCategory.music.rawValue)
 				}
 			} catch {
 				AppLog.library.error("probe query failed: \(error, privacy: .public)")
@@ -399,7 +445,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 			if Task.isCancelled { return false }
 			do {
 				try save(results)
-				touched.formUnion(results.map(\.0.libID))
+				touched = true
 			} catch {
 				AppLog.library.error("probe save failed: \(error, privacy: .public)")
 				return false
@@ -411,7 +457,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 	private func save(_ results: [(ProbeJob, ProbeInfo?)]) throws {
 		let db = store.writer
 		try db.transaction {
-			var entities: [Int64: Entities] = [:]
+			var entities = Entities(db: db)
 			for (job, info) in results {
 				// Failed probes (2) are retried only when the file changes.
 				guard let p = info else {
@@ -424,9 +470,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 					""", p.durationMs, p.bitrate, p.container, p.videoCodec, p.audioCodec, p.width, p.height, p.pixFmt, p.channels, job.id)
 				guard job.music else { continue }
 				let m = AudioMeta.merge(AudioMeta.fromLayout(rel: job.rel.precomposedStringWithCanonicalMapping, path: job.path), p)
-				var e = entities[job.libID] ?? Entities(db: db, libID: job.libID)
-				let ref = try e.resolve(m)
-				entities[job.libID] = e
+				let ref = try entities.resolve(m)
 				try db.run("""
 					UPDATE item SET title = ?, sort_title = ?, year = ?, artist = ?, artist_id = ?, album_id = ?, genre_id = ?,
 					disc = ?, track = ?, has_art = ? WHERE id = ?
@@ -436,18 +480,15 @@ nonisolated final class LibraryScanner: BackgroundService {
 	}
 
 	/// Drops shows, albums, artists and genres no item refers to any more.
-	private func pruneEntities(_ libIDs: Set<Int64>) throws {
-		for lib in libIDs {
-			for table in ["show", "album", "artist", "genre"] {
-				try store.writer.run("DELETE FROM \(table) WHERE library_id = ? AND id NOT IN (SELECT \(table)_id FROM item WHERE \(table)_id IS NOT NULL)", lib)
-			}
+	private func pruneEntities() throws {
+		for table in Store.entityTables {
+			try store.writer.run("DELETE FROM \(table) WHERE id NOT IN (SELECT \(table)_id FROM item WHERE \(table)_id IS NOT NULL)")
 		}
 	}
 
 	/// Creates shows, artists, albums and genres on demand within a scan transaction.
 	private struct Entities {
 		let db: Database
-		let libID: Int64
 		var cache: [String: Int64] = [:]
 
 		struct Refs { var show, artist, album, genre: Int64? }
@@ -462,52 +503,54 @@ nonisolated final class LibraryScanner: BackgroundService {
 
 		mutating func resolve(_ m: Described) throws -> Refs {
 			var r = Refs()
-			let upsert = "ON CONFLICT (library_id, name) DO UPDATE SET sort_name = excluded.sort_name RETURNING id"
+			let upsert = "ON CONFLICT (name) DO UPDATE SET sort_name = excluded.sort_name RETURNING id"
 			if let s = m.show {
-				r.show = try get("s\0" + s, "INSERT INTO show (library_id, name, sort_name) VALUES (?, ?, ?) " + upsert, libID, s, Names.sortKey(s))
+				r.show = try get("s\0" + s, "INSERT INTO show (name, sort_name) VALUES (?, ?) " + upsert, s, Names.sortKey(s))
 			}
 			if let a = m.albumArtist ?? (m.album != nil ? "Neznámý interpret" : nil) {
-				r.artist = try get("a\0" + a, "INSERT INTO artist (library_id, name, sort_name) VALUES (?, ?, ?) " + upsert, libID, a, Names.sortKey(a))
+				r.artist = try get("a\0" + a, "INSERT INTO artist (name, sort_name) VALUES (?, ?) " + upsert, a, Names.sortKey(a))
 			}
 			if let al = m.album, let artist = r.artist {
 				r.album = try get("b\0\(artist)\0" + al, """
-					INSERT INTO album (library_id, artist_id, title, sort_title, year) VALUES (?, ?, ?, ?, ?)
-					ON CONFLICT (library_id, artist_id, title) DO UPDATE SET year = COALESCE(excluded.year, album.year) RETURNING id
-					""", libID, artist, al, Names.sortKey(al), m.year)
+					INSERT INTO album (artist_id, title, sort_title, year) VALUES (?, ?, ?, ?)
+					ON CONFLICT (artist_id, title) DO UPDATE SET year = COALESCE(excluded.year, album.year) RETURNING id
+					""", artist, al, Names.sortKey(al), m.year)
 			}
 			if let g = m.genre {
-				r.genre = try get("g\0" + g, "INSERT INTO genre (library_id, name, sort_name) VALUES (?, ?, ?) " + upsert, libID, g, Names.sortKey(g))
+				r.genre = try get("g\0" + g, "INSERT INTO genre (name, sort_name) VALUES (?, ?) " + upsert, g, Names.sortKey(g))
 			}
 			return r
 		}
 	}
 
 	/// File names from macOS are often decomposed; TVs render composed (NFC) text more reliably.
-	static func describe(_ type: LibraryType, path: String, rel: String, mtime: Date) -> Described {
+	static func describe(_ category: MediaCategory, root: String, path: String, rel: String, mtime: Date) -> Described {
 		let rel = rel.precomposedStringWithCanonicalMapping
 		let name = (rel as NSString).lastPathComponent
 		let stem = Names.stripExt(name)
-		switch type {
+		switch category {
 		case .movies:
 			let (t, y) = Names.movie(name)
-			return Described(title: t, sortTitle: t, year: y > 0 ? y : nil)
+			return Described(category: category, title: t, sortTitle: t, year: y > 0 ? y : nil)
 		case .shows:
-			if let ep = Names.episode(rel) {
-				return Described(title: ep.show, sortTitle: "\(ep.show) \(ep.season) \(ep.episode)", show: ep.show,
+			if let ep = episode(root: root, rel: rel) {
+				return Described(category: category, title: ep.show, sortTitle: "\(ep.show) \(ep.season) \(ep.episode)", show: ep.show,
 				                 season: ep.season, episode: ep.episode, episodeTitle: ep.title.isEmpty ? nil : ep.title)
 			}
 		case .photos:
-			var d = Described(title: stem, sortTitle: stem, taken: mtime, hasArt: true)
+			var d = Described(category: category, title: stem, sortTitle: stem, taken: mtime, hasArt: true)
 			if let p = PhotoInfo.read(path) {
 				(d.width, d.height, d.orientation) = (p.width, p.height, p.orientation)
 				if let t = p.taken { d.taken = t }
 			}
 			return d
 		case .music:
-			return AudioMeta.fromLayout(rel: rel, path: path)
+			var d = AudioMeta.fromLayout(rel: rel, path: path)
+			d.category = category
+			return d
 		case .videos:
 			break
 		}
-		return Described(title: stem, sortTitle: stem)
+		return Described(category: category, title: stem, sortTitle: stem)
 	}
 }

@@ -81,9 +81,6 @@ private struct LibrariesTab: View {
 			ForEach($model.settings.libraries) { $lib in
 				Section {
 					TextField("Název", text: $lib.name)
-					Picker("Typ", selection: $lib.type) {
-						ForEach(LibraryType.allCases, id: \.self) { Text($0.label).tag($0) }
-					}
 					ForEach(lib.paths, id: \.self) { path in
 						HStack {
 							Image(systemName: "folder")
@@ -104,6 +101,12 @@ private struct LibrariesTab: View {
 			}
 			Section {
 				Button("Nová knihovna…") { pick(into: nil) }
+			} footer: {
+				Text("""
+					Obsah se třídí sám: zvuk je Hudba, obrázky Fotky, video s označením dílu (S01E02, 1x02, složka série) Seriály, \
+					video s rokem v názvu Filmy a ostatní Videa. Pozor: domácí video pojmenované stejně jako existující film nebo \
+					seriál může dostat jeho plakát a popis. Opravíte to přejmenováním souboru, nebo na kartě Metadata.
+					""")
 			}
 		}
 		.formStyle(.grouped)

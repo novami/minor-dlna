@@ -68,7 +68,7 @@ final class TranscodeTests: XCTestCase {
 		          0x30, 0x30, 0x3A, 0x30, 0x30, 0x3A, 0x30, 0x32, 0x2C, 0x30, 0x30, 0x30, 0x0A, 0x9A, 0x0A])
 			.write(to: dir.appending(path: "Filmy/Film (2020).srt")) // "š" in Windows-1250
 
-		let lib = Library(name: "Filmy", type: .movies, paths: [dir.appending(path: "Filmy").path(percentEncoded: false)
+		let lib = Library(name: "Filmy", paths: [dir.appending(path: "Filmy").path(percentEncoded: false)
 				.replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
 		var settings = Settings(name: "Test")
 		settings.libraries = [lib]
@@ -81,7 +81,7 @@ final class TranscodeTests: XCTestCase {
 		let router = routes.router()
 
 		let didl = await call(router, .post, "/cds/control", headers: [.userAgent: "LG webOS TV", HTTPHeaderName("SOAPAction"): #""urn:schemas-upnp-org:service:ContentDirectory:1#Browse""#],
-		                      body: soapBrowse("L\(libs[0].id)/all")).text
+		                      body: soapBrowse("Cmovies/all")).text
 		let item = try XCTUnwrap(didl.firstMatch(of: /\/transcode\/(\d+)\/copy-aac\.ts/)?.1)
 		XCTAssertTrue(!didl.contains("/media/\(item)"))
 		XCTAssertTrue(didl.contains("sec:CaptionInfoEx") && didl.contains("/subs/\(item).srt"))

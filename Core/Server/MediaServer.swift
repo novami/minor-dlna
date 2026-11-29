@@ -261,7 +261,7 @@ nonisolated struct Routes: Sendable {
 		let state = { @Sendable [config, store] in
 			let counts = store.counts()
 			return WebRoutes.WebState(name: config.name, version: config.version, libraries: libraries.map {
-				.init(name: $0.library.name, type: $0.type.rawValue, items: counts[$0.id]?.items ?? 0)
+				.init(name: $0.library.name, items: counts[$0.id]?.items ?? 0)
 			})
 		}
 		web = WebRoutes(access: access, catalog: catalog, tv: tv, store: store, transcoder: transcoder,

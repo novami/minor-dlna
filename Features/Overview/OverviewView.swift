@@ -62,7 +62,6 @@ private struct LibrariesSection: View {
 					if let ls { Text(czech(ls.items, "položka", "položky", "položek")) } else { Text("–") }
 				} label: {
 					Text(lib.name)
-					Text(lib.type.label)
 					if let ls, ls.probing > 0 { Text("Zjišťují se délky a kodeky: zbývá \(ls.probing)") }
 					ForEach(ls?.missingPaths ?? [], id: \.self) { path in
 						Text("Nedostupná složka: \(path)").foregroundStyle(.orange)

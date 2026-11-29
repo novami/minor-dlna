@@ -7,7 +7,8 @@ Mediální server pro macOS ve Swiftu. Přidáte složky s videi, fotkami a hudb
 
 ## Funkce
 
-- Knihovny Filmy, Seriály, Složky, Fotky (vč. HEIC) a Hudba; index v SQLite, složky jsou uložené i jako bookmarky (přežijí přesun nebo přejmenování), změny sleduje FSEvents.
+- Obsah přidaných složek se třídí sám do kategorií Filmy, Seriály, Videa, Fotky (vč. HEIC) a Hudba: video s označením dílu (`S01E02`, `1x02`, složka série) je seriál, s rokem v názvu film, ostatní jsou videa. Domácí video pojmenované jako existující film nebo seriál může dostat jeho plakát a popis. Filmy a seriály lze procházet podle roku, žánru a herců (žánry a herci potřebují zapnutá metadata).
+- Index v SQLite; složky jsou uložené i jako bookmarky (přežijí přesun nebo přejmenování), změny sleduje FSEvents.
 - Přímé přehrávání s přetáčením (`Range`). Co televize nebo prohlížeč neumí, se převede přes ffmpeg: nejdřív bez překódování (remux), jen když nesedí kodeky, kóduje se (VideoToolbox, AAC). Externí titulky `.srt`.
 - Webový přehrávač: přímo, nebo HLS (Safari přehrává nativně včetně přetáčení), výběr zvukové stopy a titulků.
 - České názvy, popisy a plakáty z Wikidaty a Wikipedie (lze vypnout).
