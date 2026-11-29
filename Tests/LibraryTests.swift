@@ -121,6 +121,34 @@ final class LibraryTests: XCTestCase {
 		XCTAssertTrue(seen.withLock { $0 } == [7])
 		withExtendedLifetime(watcher) {}
 	}
+
+	func testScanSymlinkedRoot() throws {
+		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let real = dir.appending(path: "real"), link = dir.appending(path: "link"), file = real.appending(path: "Film.mkv")
+		try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+		try Data([0]).write(to: file)
+		// An old file, so the library is not rescanned just because it may still be copying.
+		try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: file.path)
+		try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+		let lib = Library(name: "Videa", paths: [link.path])
+		let store = try Store(url: dir.appending(path: "index.sqlite"))
+		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
+		let scanner = LibraryScanner(store: store, libraries: libs) { _ in }
+		scanner.scanAll(force: true)
+		let cat = LibraryCatalog(db: store.reader, libraries: libs)
+		let item = try XCTUnwrap(cat.search("Film").first)
+		XCTAssertEqual(item.path, link.path + "/Film.mkv")
+		XCTAssertNotNil(cat.media(item.id.dropFirst()))
+
+		// No folder changed, so the cheap check leaves the library alone.
+		try Data([0, 1]).write(to: file)
+		scanner.scanAll(force: false)
+		XCTAssertEqual(try cat.metadata(item.id).size, 1)
+		try Data([0]).write(to: real.appending(path: "Druhý.mkv"))
+		scanner.scanAll(force: false)
+		XCTAssertEqual(cat.search("Druhý").count, 1)
+	}
 }
 
 /// Shows group by series and season, a rescan keeps ids, a removed file disappears.
