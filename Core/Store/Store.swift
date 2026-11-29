@@ -89,11 +89,9 @@ nonisolated final class Store: Sendable {
 			UNIQUE (library_id, path)
 		);
 		CREATE INDEX item_dir ON item (dir_id, sort_title);
-		CREATE INDEX item_title ON item (library_id, sort_title);
-		CREATE INDEX item_added ON item (library_id, added_at);
-		CREATE INDEX item_year ON item (library_id, year);
+		CREATE INDEX item_added ON item (category, added_at, id);
 		CREATE INDEX item_show ON item (show_id, season, episode);
-		CREATE INDEX item_taken ON item (library_id, taken_at);
+		CREATE INDEX item_taken ON item (category, taken_at);
 		CREATE INDEX item_album ON item (album_id, disc, track);
 		CREATE INDEX item_artist ON item (artist_id);
 		CREATE INDEX item_genre ON item (genre_id);

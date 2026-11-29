@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Browses the index. Object IDs never contain paths:
 ///
@@ -15,6 +16,7 @@ nonisolated struct LibraryCatalog: Sendable {
 	/// Videos get a frame as thumbnail (needs ffmpeg).
 	var videoArt = false
 	let pathGuard: PathGuard
+	private let facets = FacetCache()
 
 	init(db: Database, libraries: [IndexedLibrary], videoArt: Bool = false) {
 		self.db = db
@@ -65,8 +67,9 @@ nonisolated struct LibraryCatalog: Sendable {
 		c == .movies || c == .shows ? Facet(rawValue: view) : nil
 	}
 
-	func metadata(_ id: String) throws(UPnPError) -> CatalogObject {
-		try mapErrors { try objectMetadata(id) }
+	/// counted: false leaves out childCount, which means listing the container once more.
+	func metadata(_ id: String, counted: Bool = true) throws(UPnPError) -> CatalogObject {
+		try mapErrors { try objectMetadata(id, counted: counted) }
 	}
 
 	func children(_ id: String, start: Int, count: Int) throws(UPnPError) -> (objects: [CatalogObject], total: Int) {
@@ -142,6 +145,10 @@ nonisolated struct LibraryCatalog: Sendable {
 	}
 
 	private func page(_ all: [CatalogObject], _ start: Int, _ count: Int) -> ([CatalogObject], Int) {
+		Self.slice(all, start, count)
+	}
+
+	private static func slice<T>(_ all: [T], _ start: Int, _ count: Int) -> ([T], Int) {
 		let from = min(start, all.count)
 		let to = count == 0 ? all.count : min(from + count, all.count)
 		return (Array(all[from..<to]), all.count)
@@ -155,10 +162,10 @@ nonisolated struct LibraryCatalog: Sendable {
 		return MediaCategory.allCases.filter { used.contains($0.rawValue) }
 	}
 
-	private func objectMetadata(_ id: String) throws -> CatalogObject {
+	private func objectMetadata(_ id: String, counted: Bool) throws -> CatalogObject {
 		if id == "0" { return container("0", "-1", "MinorDLNA", try categories().count) }
 		var total: Int?
-		do { total = try list(id, 0, 1).1 } catch is IsItem {}
+		if counted { do { total = try list(id, 0, 1).1 } catch is IsItem {} }
 		switch id.first {
 		case "C":
 			return try categoryMetadata(id, total)
@@ -227,13 +234,13 @@ nonisolated struct LibraryCatalog: Sendable {
 
 	private func categoryChildren(_ c: MediaCategory, _ id: String, _ v: String, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
 		let base = categoryID(c), cat = c.rawValue
-		if let f = Self.facet(c, v) { return page(try facetGroups(c, f), start, count) }
+		if let f = Self.facet(c, v) { return try facetGroups(c, f, start, count) }
 		switch v {
 		case "":
 			let views = try Self.views(c).filter { view in
 				// Music without tags has no genres to list.
 				if c == .music, view.key == "genres" { return try db.one("SELECT 1 FROM genre LIMIT 1") { _ in true } ?? false }
-				return try Self.facet(c, view.key).map { try !facetValues(c, $0).isEmpty } ?? true
+				return try Self.facet(c, view.key).map { try hasFacet(c, $0) } ?? true
 			}
 			return page(views.map { container("\(id)/\($0.key)", id, $0.title, nil) }, start, count)
 		case "folders":
@@ -266,7 +273,7 @@ nonisolated struct LibraryCatalog: Sendable {
 			return try albums(id, "1", "al.sort_title", [], start, count)
 		default:
 			if let f = [Facet.years, .genres, .actors].first(where: { v.hasPrefix($0.prefix) }), c == .movies || c == .shows {
-				guard let ids = try facetValues(c, f)[String(v.dropFirst(2))] else { throw UPnPError.noSuchObject }
+				guard let ids = try facetIndex(c, f).values[String(v.dropFirst(2))] else { throw UPnPError.noSuchObject }
 				let list = ids.map(String.init).joined(separator: ",")
 				if c == .shows { return page(try shows(parent: id, filter: "s.id IN (\(list))"), start, count) }
 				return try itemPage(id, .movie, "i.id IN (\(list))", Self.titleOrder, start, count, [])
@@ -298,27 +305,43 @@ nonisolated struct LibraryCatalog: Sendable {
 			""") { r in showContainer(r, parent: parent) }
 	}
 
-	/// Value of the facet (a year, genre or actor) → ids of the movies or shows that have it.
-	private func facetValues(_ c: MediaCategory, _ f: Facet) throws -> [String: [Int64]] {
-		let sql = c == .movies
-			? """
-				SELECT i.id, \(f == .years ? "COALESCE(m.year, i.year)" : "m.\(f.column)") FROM item i \(Self.movieMeta)
-				WHERE i.category = 'movies'
-				"""
-			: "SELECT s.id, ms.\(f.column) FROM show s \(Self.showMeta)"
-		var out: [String: [Int64]] = [:]
-		for (id, text) in try db.query(sql, map: { ($0.int64(0), $0.optText(1)) }) {
-			for value in Set(text?.components(separatedBy: ", ") ?? []) where !value.isEmpty { out[value, default: []].append(id) }
-		}
-		return out
+	/// What a facet is read from: movies with their metadata, or shows with theirs.
+	private func facetSource(_ c: MediaCategory, _ f: Facet) -> (id: String, value: String, from: String) {
+		c == .movies
+			? ("i.id", f == .years ? "COALESCE(m.year, i.year)" : "m.\(f.column)", "item i \(Self.movieMeta) WHERE i.category = 'movies' AND")
+			: ("s.id", "ms.\(f.column)", "show s \(Self.showMeta) WHERE")
 	}
 
-	/// Newest years first, genres and actors by name.
-	private func facetGroups(_ c: MediaCategory, _ f: Facet) throws -> [CatalogObject] {
-		let values = try facetValues(c, f)
-		let sorted = f == .years ? values.keys.sorted(by: >) : values.keys.sorted { Names.sortKey($0) < Names.sortKey($1) }
+	private func hasFacet(_ c: MediaCategory, _ f: Facet) throws -> Bool {
+		let source = facetSource(c, f)
+		return try db.one("SELECT 1 FROM \(source.from) \(source.value) <> '' LIMIT 1") { _ in true } ?? false
+	}
+
+	/// The values of a facet, kept until the index changes.
+	private func facetIndex(_ c: MediaCategory, _ f: Facet) throws -> FacetIndex {
+		// Changes with every commit of another connection, which is how the scanner and metadata write.
+		let version = try db.one("PRAGMA data_version") { $0.int64(0) } ?? 0
+		let key = "\(c.rawValue)/\(f.rawValue)"
+		if let hit = facets.get(key, version) { return hit }
+		let source = facetSource(c, f)
+		var values: [String: [Int64]] = [:]
+		for (id, text) in try db.query("SELECT \(source.id), \(source.value) FROM \(source.from) \(source.value) <> ''",
+		                               map: { ($0.int64(0), $0.text(1)) }) {
+			for value in Set(text.components(separatedBy: ", ")) where !value.isEmpty { values[value, default: []].append(id) }
+		}
+		// Newest years first, genres and actors by name.
+		let order = f == .years ? values.keys.sorted(by: >)
+			: values.keys.map { (key: Names.sortKey($0), name: $0) }.sorted { $0.key < $1.key }.map(\.name)
+		let index = FacetIndex(values: values, order: order)
+		facets.set(key, version, index)
+		return index
+	}
+
+	private func facetGroups(_ c: MediaCategory, _ f: Facet, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
+		let index = try facetIndex(c, f)
 		let parent = "\(categoryID(c))/\(f.rawValue)"
-		return sorted.map { container("\(categoryID(c))/\(f.prefix)\($0)", parent, $0, values[$0]?.count) }
+		let (names, total) = Self.slice(index.order, start, count)
+		return (names.map { container("\(categoryID(c))/\(f.prefix)\($0)", parent, $0, index.values[$0]?.count) }, total)
 	}
 
 	/// Folders that hold items of the category, directly or deeper.
@@ -576,5 +599,23 @@ nonisolated extension MediaCategory {
 		case .photos: "Fotky"
 		case .music: "Hudba"
 		}
+	}
+}
+
+nonisolated private struct FacetIndex: Sendable {
+	/// Value → ids of the movies or shows that have it.
+	var values: [String: [Int64]]
+	var order: [String]
+}
+
+nonisolated private final class FacetCache: Sendable {
+	private let entries = Mutex<[String: (version: Int64, index: FacetIndex)]>([:])
+
+	func get(_ key: String, _ version: Int64) -> FacetIndex? {
+		entries.withLock { $0[key].flatMap { $0.version == version ? $0.index : nil } }
+	}
+
+	func set(_ key: String, _ version: Int64, _ index: FacetIndex) {
+		entries.withLock { $0[key] = (version, index) }
 	}
 }

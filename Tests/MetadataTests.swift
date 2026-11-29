@@ -60,6 +60,9 @@ final class MetadataTests: XCTestCase {
 		XCTAssertEqual(try cat.children("0", start: 0, count: 0).objects.map(\.title), ["Filmy"])
 		XCTAssertEqual(try cat.children("Cmovies/years", start: 0, count: 0).objects.map(\.title), ["2001", "1999"])
 		XCTAssertEqual(try cat.children("Cmovies/genres", start: 0, count: 0).objects.map(\.title), ["drama", "komedie"])
+		// A later change shows up although the values were kept.
+		_ = try store.writer.run("UPDATE title_match SET genres = 'western' WHERE query = 'Cosy Dens|1999'")
+		XCTAssertEqual(try cat.children("Cmovies/genres", start: 0, count: 0).objects.map(\.title), ["western"])
 		let actor = try XCTUnwrap(try cat.children("Cmovies/actors", start: 0, count: 0).objects.first)
 		XCTAssertEqual(try cat.children(actor.id, start: 0, count: 0).objects.map(\.title), ["Pelíšky (1999)"])
 		XCTAssertEqual(try cat.metadata(actor.id).parentID, "Cmovies/actors")
