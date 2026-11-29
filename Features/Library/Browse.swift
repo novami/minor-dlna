@@ -50,7 +50,7 @@ nonisolated struct BrowsePage: Sendable, Equatable, Encodable {
 
 nonisolated extension LibraryCatalog {
 	func page(_ id: String) throws(UPnPError) -> BrowsePage {
-		let me = try metadata(id)
+		let me = try metadata(id, counted: false)
 		let children = try children(id, start: 0, count: 0).objects
 		return BrowsePage(id: id, title: me.title, parentID: id == "0" ? nil : me.parentID, entries: children.map(BrowseEntry.init))
 	}
