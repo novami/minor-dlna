@@ -21,8 +21,7 @@ nonisolated final class Store: Sendable {
 		CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 		CREATE TABLE library (
 			id   INTEGER PRIMARY KEY,
-			uuid TEXT NOT NULL UNIQUE,
-			type TEXT NOT NULL
+			uuid TEXT NOT NULL UNIQUE
 		);
 		CREATE TABLE dir (
 			id         INTEGER PRIMARY KEY,
@@ -35,37 +34,19 @@ nonisolated final class Store: Sendable {
 			UNIQUE (library_id, root, rel)
 		);
 		CREATE INDEX dir_parent ON dir (parent_id, sort_name);
-		CREATE TABLE show (
-			id         INTEGER PRIMARY KEY,
-			library_id INTEGER NOT NULL REFERENCES library ON DELETE CASCADE,
-			name       TEXT NOT NULL,
-			sort_name  TEXT NOT NULL,
-			UNIQUE (library_id, name)
-		);
-		CREATE TABLE artist (
-			id         INTEGER PRIMARY KEY,
-			library_id INTEGER NOT NULL REFERENCES library ON DELETE CASCADE,
-			name       TEXT NOT NULL,
-			sort_name  TEXT NOT NULL,
-			UNIQUE (library_id, name)
-		);
+		-- Shows, artists, albums and genres are shared by all folders.
+		CREATE TABLE show (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
+		CREATE TABLE artist (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
 		CREATE TABLE album (
 			id         INTEGER PRIMARY KEY,
-			library_id INTEGER NOT NULL REFERENCES library ON DELETE CASCADE,
 			artist_id  INTEGER NOT NULL REFERENCES artist ON DELETE CASCADE,
 			title      TEXT NOT NULL,
 			sort_title TEXT NOT NULL,
 			year       INTEGER,
-			UNIQUE (library_id, artist_id, title)
+			UNIQUE (artist_id, title)
 		);
 		CREATE INDEX album_artist ON album (artist_id, sort_title);
-		CREATE TABLE genre (
-			id         INTEGER PRIMARY KEY,
-			library_id INTEGER NOT NULL REFERENCES library ON DELETE CASCADE,
-			name       TEXT NOT NULL,
-			sort_name  TEXT NOT NULL,
-			UNIQUE (library_id, name)
-		);
+		CREATE TABLE genre (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
 		CREATE TABLE item (
 			id             INTEGER PRIMARY KEY,
 			library_id     INTEGER NOT NULL REFERENCES library ON DELETE CASCADE,
@@ -104,6 +85,7 @@ nonisolated final class Store: Sendable {
 			audio_codec    TEXT,
 			pix_fmt        TEXT,
 			audio_channels INTEGER,
+			category       TEXT NOT NULL,
 			UNIQUE (library_id, path)
 		);
 		CREATE INDEX item_dir ON item (dir_id, sort_title);
@@ -116,8 +98,7 @@ nonisolated final class Store: Sendable {
 		CREATE INDEX item_artist ON item (artist_id);
 		CREATE INDEX item_genre ON item (genre_id);
 		CREATE INDEX item_probe ON item (probed);
-		""",
-		"""
+		CREATE INDEX item_category ON item (category, sort_title);
 		-- A movie (file title|year) or show (name|) matched to Wikidata; status: 0 not found yet, 1 automatic, 2 by hand, 3 none by hand
 		CREATE TABLE title_match (
 			id         INTEGER PRIMARY KEY,
@@ -138,8 +119,6 @@ nonisolated final class Store: Sendable {
 			checked_at INTEGER NOT NULL DEFAULT 0,
 			UNIQUE (kind, query)
 		);
-		""",
-		"""
 		-- Watch progress keyed by file path (survives reindexing) and TVs found on the network.
 		CREATE TABLE play_state (
 			path        TEXT PRIMARY KEY,
@@ -158,30 +137,6 @@ nonisolated final class Store: Sendable {
 			mac      TEXT NOT NULL DEFAULT '',
 			seen_at  INTEGER NOT NULL
 		);
-		""",
-		"""
-		-- The category moves from the library to the item; shows, artists, albums and genres are shared by all folders.
-		-- The index is built again, watch progress and metadata matches stay.
-		DELETE FROM library;
-		ALTER TABLE library DROP COLUMN type;
-		ALTER TABLE item ADD COLUMN category TEXT NOT NULL DEFAULT 'videos';
-		CREATE INDEX item_category ON item (category, sort_title);
-		DROP TABLE album;
-		DROP TABLE show;
-		DROP TABLE artist;
-		DROP TABLE genre;
-		CREATE TABLE show (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
-		CREATE TABLE artist (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
-		CREATE TABLE album (
-			id         INTEGER PRIMARY KEY,
-			artist_id  INTEGER NOT NULL REFERENCES artist ON DELETE CASCADE,
-			title      TEXT NOT NULL,
-			sort_title TEXT NOT NULL,
-			year       INTEGER,
-			UNIQUE (artist_id, title)
-		);
-		CREATE INDEX album_artist ON album (artist_id, sort_title);
-		CREATE TABLE genre (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
 		""",
 	]
 
