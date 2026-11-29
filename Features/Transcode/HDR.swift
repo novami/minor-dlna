@@ -31,8 +31,10 @@ nonisolated struct HDR: Sendable, Equatable {
 
 nonisolated extension Transcoder {
 	func probeHDR(_ path: String) async -> HDR {
-		guard let ffprobe,
-		      let out = try? await Prober.run(ffprobe, ["-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#1",
+		guard let ffprobe else { return HDR() }
+		await probes.wait()
+		defer { probes.signal() }
+		guard let out = try? await Prober.run(ffprobe, ["-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#1",
 		                                                "-show_entries", "stream=color_transfer:stream_side_data=dv_profile:frame=color_transfer",
 		                                                "-of", "default=nw=1", path], timeout: 5)
 		else { return HDR() }

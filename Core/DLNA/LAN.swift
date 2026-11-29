@@ -64,6 +64,20 @@ nonisolated struct LANInterface: Sendable, Equatable {
 	}
 }
 
+/// Requests to devices on the LAN are not redirected: a device must not point the server anywhere else.
+nonisolated final class NoRedirects: NSObject, URLSessionTaskDelegate {
+	static func session(timeout: TimeInterval? = nil) -> URLSession {
+		let c = URLSessionConfiguration.ephemeral
+		if let timeout { c.timeoutIntervalForRequest = timeout }
+		return URLSession(configuration: c, delegate: NoRedirects(), delegateQueue: nil)
+	}
+
+	func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+	                newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+		completionHandler(nil)
+	}
+}
+
 nonisolated enum AccessPolicy {
 	/// A connection that arrived through a VPN: the libraries are for the home network only.
 	static func isTunnel(_ localIP: String) -> Bool {

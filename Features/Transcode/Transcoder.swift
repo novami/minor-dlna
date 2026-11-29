@@ -8,6 +8,8 @@ nonisolated final class Transcoder: Sendable {
 	let hardware: Bool
 	private let maxSessions: Int
 	private let active = Mutex(0)
+	/// ffprobe runs started by a request (keyframe, HDR) share these slots.
+	let probes = AsyncSemaphore(2)
 	private let sessions = Mutex<[UUID: TranscodeSession]>([:])
 
 	init(ffmpeg: String? = Thumbnails.findFFmpeg(), ffprobe: String? = Prober().binary, hardware: Bool, maxSessions: Int) {
@@ -54,6 +56,8 @@ nonisolated final class Transcoder: Sendable {
 	/// The keyframe at or before t. A copied stream starts there; the other one is cut to match.
 	func keyframe(_ path: String, before t: Double) async -> Double {
 		guard t > 0, let ffprobe else { return max(t, 0) }
+		await probes.wait()
+		defer { probes.signal() }
 		let interval = String(format: "%.3f%%%.3f", max(t - 20, 0), t + 0.001)
 		guard let out = try? await Prober.run(ffprobe, ["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey",
 		                                                "-show_entries", "frame=pts_time", "-of", "csv=p=0", "-read_intervals", interval, path],

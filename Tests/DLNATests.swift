@@ -91,5 +91,8 @@ final class DLNATests: XCTestCase {
 		XCTAssertTrue(access.login(ip: "10.0.0.9", password: "tajne-heslo") == .locked)
 		access.configure(RemoteSettings(enabled: true, passwordHash: WebPassword.hash("jine-heslo")))
 		XCTAssertTrue(!access.valid(token)) // a new password logs everybody out
+		// Changing the address does not help past the total limit.
+		for i in 0..<WebAccess.maxTotalFailures { _ = access.login(ip: "10.0.1.\(i)", password: "x") }
+		XCTAssertTrue(access.login(ip: "10.0.2.1", password: "jine-heslo") == .locked)
 	}
 }

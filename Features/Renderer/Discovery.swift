@@ -13,7 +13,10 @@ nonisolated enum Discovery {
 		let found = Mutex(Set<String>())
 		let reader = Task {
 			for await d in socket.datagrams() {
-				if let text = String(data: d.data, encoding: .utf8), let loc = location(text) { found.withLock { _ = $0.insert(loc) } }
+				// A reply may only point at its own sender.
+				if let text = String(data: d.data, encoding: .utf8), let loc = location(text), URL(string: loc)?.host() == d.ip {
+					found.withLock { _ = $0.insert(loc) }
+				}
 			}
 		}
 		defer { reader.cancel() }

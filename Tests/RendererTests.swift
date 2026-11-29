@@ -17,6 +17,12 @@ final class RendererTests: XCTestCase {
 		XCTAssertTrue(r.udn == "uuid:tv" && r.name == "[LG] webOS TV" && r.ip == "192.168.1.11")
 		XCTAssertTrue(r.avTransport == "http://192.168.1.11:1234/desc/upnp/avt" && r.renderingControl == "http://192.168.1.11:1234/rc")
 
+		// A description may not send the server anywhere else.
+		let elsewhere = xml.replacingOccurrences(of: "upnp/avt", with: "http://192.168.1.99/avt")
+		XCTAssertNil(UPnPClient.parseDescription(Data(elsewhere.utf8), location: URL(string: "http://192.168.1.11:1234/desc/d.xml")!))
+		XCTAssertFalse(UPnPClient.isDevice(URL(string: "http://93.184.216.34/d.xml")!))
+		XCTAssertFalse(UPnPClient.isDevice(URL(string: "file:///etc/passwd")!))
+
 		let fault = #"<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>711</errorCode><errorDescription>Illegal seek target</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>"#
 		XCTAssertTrue(UPnPClient.parseResponse(Data(fault.utf8)).1?.code == 711)
 		XCTAssertTrue(UPnPClient.parseTime("1:02:03.500") == 3_723_500 && UPnPClient.parseTime("NOT_IMPLEMENTED") == nil)

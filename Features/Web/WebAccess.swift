@@ -46,7 +46,7 @@ nonisolated enum PasswordVault {
 
 /// PBKDF2-SHA256, stored as "pbkdf2-sha256$rounds$salt$hash" (base64).
 nonisolated enum WebPassword {
-	static let rounds: UInt32 = 210_000
+	static let rounds: UInt32 = 600_000
 	static let minLength = 6
 
 	static func hash(_ password: String) -> String {
@@ -83,6 +83,9 @@ nonisolated final class WebAccess: Sendable {
 	static let sessionTTL: TimeInterval = 30 * 24 * 3600
 	static let maxFailures = 5
 	static let lockout: TimeInterval = 60
+	/// Failures from all addresses together, which a client cannot dodge by changing its own.
+	static let maxTotalFailures = 20
+	static let totalLockout: TimeInterval = 15 * 60
 
 	enum Login: Equatable {
 		case ok(token: String)
@@ -93,6 +96,9 @@ nonisolated final class WebAccess: Sendable {
 		var settings = RemoteSettings()
 		var tokens: [String: Date] = [:]
 		var failures: [String: (count: Int, until: Date)] = [:]
+		var total: (count: Int, until: Date) = (0, .distantPast)
+		/// One password is checked at a time, so parallel requests cannot outrun the failure count.
+		var verifying = false
 	}
 	private let state = Mutex(State())
 
@@ -112,13 +118,18 @@ nonisolated final class WebAccess: Sendable {
 		let (hash, locked) = state.withLock { s -> (String?, Bool) in
 			guard s.settings.active else { return (nil, false) }
 			if let f = s.failures[ip], f.count >= Self.maxFailures, Date() < f.until { return (nil, true) }
+			if s.verifying || (s.total.count >= Self.maxTotalFailures && Date() < s.total.until) { return (nil, true) }
+			s.verifying = true
 			return (s.settings.passwordHash, false)
 		}
 		if locked { return .locked }
 		guard let hash else { return .disabled }
 		let ok = WebPassword.verify(password, against: hash)
 		return state.withLock { s in
+			s.verifying = false
 			guard ok else {
+				if Date() >= s.total.until { s.total.count = 0 }
+				s.total = (s.total.count + 1, Date().addingTimeInterval(Self.totalLockout))
 				var f = s.failures[ip] ?? (0, .distantPast)
 				if f.count >= Self.maxFailures { f.count = 0 } // the lockout has passed
 				f.count += 1

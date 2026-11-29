@@ -39,10 +39,20 @@ nonisolated enum UPnPClient {
 	/// LG answers these only once playback starts or the seek lands, which takes well over 10 s for a big file.
 	static let slowActions: Set = ["SetAVTransportURI", "Play", "Seek"]
 
+	private static let session = NoRedirects.session()
+	static let maxReply = 1 << 20
+
+	/// A device is only talked to over HTTP at a local address.
+	static func isDevice(_ url: URL) -> Bool {
+		guard url.scheme == "http", let host = url.host(), !host.isEmpty else { return false }
+		// An address must be private; a name must be one only the local network resolves.
+		return LANInterface.parse(host) != nil || host.contains(":") ? AccessPolicy.allows(host) : AccessPolicy.allowsHost(host)
+	}
+
 	static func describe(_ location: String) async throws -> Renderer {
-		guard let url = URL(string: location) else { throw TVError("Neplatná adresa televize.") }
-		let (data, res) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 5))
-		guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw TVError("Televize nevrátila popis zařízení.") }
+		guard let url = URL(string: location), isDevice(url) else { throw TVError("Neplatná adresa televize.") }
+		let (data, res) = try await session.data(for: URLRequest(url: url, timeoutInterval: 5))
+		guard (res as? HTTPURLResponse)?.statusCode == 200, data.count <= maxReply else { throw TVError("Televize nevrátila popis zařízení.") }
 		guard let r = parseDescription(data, location: url) else { throw TVError("Zařízení není přehrávač s AVTransport.") }
 		return r
 	}
@@ -60,18 +70,20 @@ nonisolated enum UPnPClient {
 		func control(_ prefix: String) -> String? {
 			d.services.first { $0["serviceType"]?.hasPrefix(prefix) == true }
 				.flatMap { $0["controlURL"] }
-				.flatMap { URL(string: $0.trimmingCharacters(in: .whitespaces), relativeTo: base)?.absoluteString }
+				.flatMap { URL(string: $0.trimmingCharacters(in: .whitespaces), relativeTo: base) }
+				// Control URLs stay on the device that sent the description.
+				.flatMap { $0.scheme == "http" && $0.host() == location.host() ? $0.absoluteString : nil }
 		}
 		guard let avt = control("urn:schemas-upnp-org:service:AVTransport:") else { return nil }
 		let field = { (k: String) in d.fields[k]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
 		return Renderer(udn: udn, name: field("friendlyName"), maker: field("manufacturer"), model: field("modelName"),
-		                location: location.absoluteString, ip: base.host() ?? location.host() ?? "", mac: "",
+		                location: location.absoluteString, ip: location.host() ?? "", mac: "",
 		                online: true, avTransport: avt, renderingControl: control("urn:schemas-upnp-org:service:RenderingControl:"))
 	}
 
 	/// Invokes action and returns the output arguments.
 	static func call(_ controlURL: String, _ service: String, _ action: String, _ args: KeyValuePairs<String, String>) async throws -> [String: String] {
-		guard let url = URL(string: controlURL) else { throw TVError("Neplatná adresa televize.") }
+		guard let url = URL(string: controlURL), isDevice(url) else { throw TVError("Neplatná adresa televize.") }
 		var b = #"<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>"#
 		b += #"<u:\#(action) xmlns:u="\#(service)">"#
 		for (k, v) in args { b += "<\(k)>\(v.xmlEscaped)</\(k)>" }
@@ -81,7 +93,7 @@ nonisolated enum UPnPClient {
 		req.httpBody = Data(b.utf8)
 		req.setValue(#"text/xml; charset="utf-8""#, forHTTPHeaderField: "Content-Type")
 		req.setValue(#""\#(service)#\#(action)""#, forHTTPHeaderField: "SOAPAction")
-		let (data, res) = try await URLSession.shared.data(for: req)
+		let (data, res) = try await session.data(for: req)
 		let status = (res as? HTTPURLResponse)?.statusCode ?? 0
 		let (out, fault) = parseResponse(data)
 		if let fault { throw fault }
