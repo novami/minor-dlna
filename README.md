@@ -66,7 +66,7 @@ Podrobnosti jsou v [SECURITY.md](SECURITY.md). Server přijímá jen klienty z p
 
 Aplikace: MIT.
 
-**ffmpeg:** v aplikaci (`Contents/Helpers/ffmpeg`, `ffprobe`) je ffmpeg 9.0.2 sestavený jako **LGPL v2.1+** (`--disable-gpl --disable-nonfree`, bez libx264 a libx265; video se kóduje přes VideoToolbox). Zdrojové kódy přesné verze: <https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz> (SHA-256 `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`), postup sestavení: [Scripts/build-ffmpeg.sh](Scripts/build-ffmpeg.sh). Text licence je v aplikaci jako `Contents/Resources/FFMPEG-LICENSE.txt`. ffmpeg je spouštěný jako samostatný proces, aplikaci nelinkuje.
+**ffmpeg:** v aplikaci (`Contents/Helpers/ffmpeg`, `ffprobe`) je ffmpeg 9.1 sestavený jako **LGPL v2.1+** (`--disable-gpl --disable-nonfree`, bez libx264 a libx265; video se kóduje přes VideoToolbox). Zdrojové kódy přesné verze: <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz> (SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`), postup sestavení: [Scripts/build-ffmpeg.sh](Scripts/build-ffmpeg.sh). Text licence je v aplikaci jako `Contents/Resources/FFMPEG-LICENSE.txt`. ffmpeg je spouštěný jako samostatný proces, aplikaci nelinkuje.
 
 ## Přispívání a vydání
 
