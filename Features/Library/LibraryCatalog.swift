@@ -230,7 +230,11 @@ nonisolated struct LibraryCatalog: Sendable {
 		if let f = Self.facet(c, v) { return page(try facetGroups(c, f), start, count) }
 		switch v {
 		case "":
-			let views = try Self.views(c).filter { view in try Self.facet(c, view.key).map { try !facetValues(c, $0).isEmpty } ?? true }
+			let views = try Self.views(c).filter { view in
+				// Music without tags has no genres to list.
+				if c == .music, view.key == "genres" { return try db.one("SELECT 1 FROM genre LIMIT 1") { _ in true } ?? false }
+				return try Self.facet(c, view.key).map { try !facetValues(c, $0).isEmpty } ?? true
+			}
 			return page(views.map { container("\(id)/\($0.key)", id, $0.title, nil) }, start, count)
 		case "folders":
 			return try folders(c, id, start, count)
