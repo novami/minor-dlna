@@ -19,6 +19,26 @@ final class LibraryTests: XCTestCase {
 		XCTAssertNotNil(libs[0].bookmarks?[libs[0].paths[0]])
 	}
 
+	/// A library under a symlinked folder: files are served resolved, play state stays with the indexed path.
+	func testPlayStateThroughSymlinkedLibrary() throws {
+		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let real = dir.appending(path: "real"), link = dir.appending(path: "link")
+		try FileManager.default.createDirectory(at: real.appending(path: "Videa"), withIntermediateDirectories: true)
+		try Data([0]).write(to: real.appending(path: "Videa/Film.mkv"))
+		try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+		let lib = Library(name: "Videa", paths: [link.path + "/Videa"])
+		let store = try Store(url: dir.appending(path: "index.sqlite"))
+		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
+		LibraryScanner(store: store, libraries: libs) { _ in }.scanAll(force: true)
+		let cat = LibraryCatalog(db: store.reader, libraries: libs)
+		let id = try XCTUnwrap(cat.search("Film").first).id
+		let o = try XCTUnwrap(cat.media(id.dropFirst()))
+		XCTAssertEqual(o.path, PathGuard.resolve(real.appending(path: "Videa/Film.mkv").path))
+		try store.savePosition(path: try XCTUnwrap(o.indexPath), positionMs: 5000, durationMs: 60000)
+		XCTAssertEqual(try cat.metadata(id).positionMs, 5000)
+	}
+
 	func testMovieNames() {
 		XCTAssertTrue(Names.movie("Film.Name.2019.1080p.BluRay.x264.mkv") == ("Film Name", 2019))
 		XCTAssertTrue(Names.movie("2001 A Space Odyssey (1968).mkv") == ("2001 A Space Odyssey", 1968))

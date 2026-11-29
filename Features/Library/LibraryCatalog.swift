@@ -9,6 +9,8 @@ nonisolated struct CatalogObject: Sendable, Equatable {
 	var childCount: Int?
 	var upnpClass: String?
 	var path: String?
+	/// The path as indexed, the key of play state; `media(_:)` resolves `path` but never this.
+	var indexPath: String?
 	var format: MediaFormat?
 	var size: Int64 = 0
 	var modified: Date?
@@ -483,6 +485,7 @@ nonisolated struct LibraryCatalog: Sendable {
 			let folder = "D\(r.int64(2))/\(category.rawValue)"
 			var o = CatalogObject(id: "I\(id)", parentID: parent.isEmpty ? folder : parent, title: r.text(7), isContainer: false)
 			o.path = r.text(3)
+			o.indexPath = o.path
 			o.format = MediaFormat.lookup(name)
 			o.size = r.int64(5)
 			o.modified = Date(timeIntervalSince1970: TimeInterval(r.int64(6)))

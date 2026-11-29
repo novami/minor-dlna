@@ -353,7 +353,7 @@ nonisolated struct Routes: Sendable {
 		case "X_SetBookmark": // Samsung reports where the viewer stopped
 			guard let sec = Int(call.args["PosSecond"]?.trimmingCharacters(in: .whitespaces) ?? ""), sec >= 0,
 			      let id = call.args["ObjectID"], id.first == "I" else { throw .invalidArgs }
-			guard let path = catalog.media(id.dropFirst())?.path else { throw .noSuchObject }
+			guard let path = catalog.media(id.dropFirst())?.indexPath else { throw .noSuchObject }
 			try? store.savePosition(path: path, positionMs: sec * 1000, durationMs: 0)
 			return [:]
 		default: throw .invalidAction

@@ -110,7 +110,7 @@ nonisolated extension WebRoutes {
 			if let denied = guarding(req, .login) { return denied }
 			struct Body: Decodable { var id: String; var positionMs: Int; var durationMs: Int? }
 			guard let b = try? JSONDecoder().decode(Body.self, from: req.body), b.positionMs > 0,
-			      b.id.first == "I", let path = catalog.media(b.id.dropFirst())?.path else { return error(.badRequest, "Neplatný požadavek.") }
+			      b.id.first == "I", let path = catalog.media(b.id.dropFirst())?.indexPath else { return error(.badRequest, "Neplatný požadavek.") }
 			do {
 				try store.savePosition(path: path, positionMs: b.positionMs, durationMs: max(b.durationMs ?? 0, 0))
 			} catch {

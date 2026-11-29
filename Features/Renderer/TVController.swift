@@ -336,7 +336,7 @@ actor TVController: BackgroundService {
 
 	/// Stores the watch position of the session's item.
 	private func save(_ s: Session) {
-		guard s.started, s.st.positionMs > 0, let path = s.item.path else { return }
+		guard s.started, s.st.positionMs > 0, let path = s.item.indexPath else { return }
 		s.saved = .now
 		do {
 			try store.savePosition(path: path, positionMs: s.st.positionMs, durationMs: s.st.durationMs > 0 ? s.st.durationMs : s.item.durationMs ?? 0)
