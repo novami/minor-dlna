@@ -45,7 +45,7 @@ Data: `~/Library/Application Support/cz.novami.minor.dlna` (nastavení, index), 
 ```text
 App/           vstupní bod, AppModel, AppDelegate
 Core/          Settings, Status, AppPaths, AppLog
-  Server/        HTTP server (Network.framework), router, MediaServer, ffmpeg nástroje, PathGuard
+  Server/        HTTP server (Network.framework), router a cesty, MediaServer, ffmpeg nástroje, PathGuard
   SSDP/          SSDP announce a M-SEARCH
   DLNA/          SOAP, DIDL-Lite, GENA, popisy zařízení, formáty
   Store/         SQLite (systémová knihovna)
