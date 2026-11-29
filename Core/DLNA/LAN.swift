@@ -92,7 +92,7 @@ nonisolated enum AccessPolicy {
 		var host = String(authority.prefix { $0 != ":" }).lowercased()
 		if host.hasSuffix(".") { host.removeLast() }
 		return LANInterface.parse(host) != nil || !host.contains(".")
-			|| [".local", ".lan", ".home.arpa", ".localdomain"].contains(where: host.hasSuffix)
+			|| [".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain"].contains(where: host.hasSuffix)
 	}
 
 	/// Only private, link-local and loopback addresses may talk to the server.
