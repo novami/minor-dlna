@@ -141,7 +141,8 @@ nonisolated final class LibraryScanner: BackgroundService {
 		// A root that appeared (external drive mounted) or any folder whose mtime changed.
 		if lib.paths.contains(where: { known[$0] == nil && fm.fileExists(atPath: $0) }) { return true }
 		return known.contains { dir, mtime in
-			(try? fm.attributesOfItem(atPath: dir)[.modificationDate] as? Date) != mtime
+			let path = lib.paths.contains(dir) ? FolderWatcher.realPath(dir) : dir
+			return (try? fm.attributesOfItem(atPath: path)[.modificationDate] as? Date) != mtime
 		}
 	}
 
@@ -180,7 +181,8 @@ nonisolated final class LibraryScanner: BackgroundService {
 		let fm = FileManager.default
 
 		for root in lib.paths {
-			guard let rootAttrs = try? fm.attributesOfItem(atPath: root), rootAttrs[.type] as? FileAttributeType == .typeDirectory,
+			// A root may be a symlink to the folder; item paths stay under the configured one.
+			guard let rootAttrs = try? fm.attributesOfItem(atPath: FolderWatcher.realPath(root)), rootAttrs[.type] as? FileAttributeType == .typeDirectory,
 			      let walker = fm.enumerator(atPath: root) else {
 				AppLog.library.warning("folder unavailable: \(root, privacy: .public)")
 				missingRoots.insert(root)
