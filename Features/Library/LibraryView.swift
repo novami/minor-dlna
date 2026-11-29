@@ -10,7 +10,7 @@ struct MainView: View {
 
 	@Environment(AppModel.self) private var model
 	@SceneStorage("page") private var stored: String = "overview"
-	@State private var libraries: [BrowseEntry] = []
+	@State private var categories: [BrowseEntry] = []
 	@State private var query = ""
 
 	private var page: Binding<Page?> {
@@ -23,8 +23,8 @@ struct MainView: View {
 		NavigationSplitView {
 			List(selection: page) {
 				Label("Přehled", systemImage: "gauge.with.dots.needle.33percent").tag(Page.overview)
-				Section("Knihovny") {
-					ForEach(libraries) { Label($0.title, systemImage: "folder").tag(Page.library($0.id)) }
+				Section("Knihovna") {
+					ForEach(categories) { Label($0.title, systemImage: "folder").tag(Page.library($0.id)) }
 				}
 			}
 			.navigationSplitViewColumnWidth(min: 160, ideal: 190)
@@ -57,8 +57,14 @@ struct MainView: View {
 		.searchable(text: $query, placement: .toolbar, prompt: "Hledat filmy, seriály, hudbu")
 		.toolbar { ToolbarItem(placement: .primaryAction) { TVPicker() } }
 		.frame(minWidth: 720, minHeight: 460)
-		.task(id: "\(model.serverState)#\(model.settings.libraries.map(\.name))") {
-			libraries = await model.browse("0")?.entries ?? []
+		// Categories appear and go away as folders are scanned.
+		.task {
+			if stored.hasPrefix("L") { stored = "overview" } // a page of 1.1, which listed libraries
+			while !Task.isCancelled {
+				let found = await model.browse("0")?.entries ?? []
+				if found != categories { categories = found }
+				try? await Task.sleep(for: .seconds(3))
+			}
 		}
 	}
 }
@@ -75,7 +81,7 @@ private struct ContainerList: View {
 			if let page {
 				if page.entries.isEmpty {
 					ContentUnavailableView(id == "0" ? "Žádná knihovna" : "Prázdné", systemImage: "folder",
-					                       description: Text(id == "0" ? "Přidejte knihovnu v Nastavení." : ""))
+					                       description: Text(id == "0" ? "Přidejte složku v Nastavení." : ""))
 				} else {
 					List(page.entries) { EntryRow(entry: $0) }
 				}

@@ -19,7 +19,6 @@ nonisolated struct WebRoutes: Sendable {
 	struct WebState: Encodable {
 		struct Lib: Encodable {
 			var name: String
-			var type: String
 			var items: Int
 		}
 		var name: String

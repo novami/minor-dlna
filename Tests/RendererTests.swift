@@ -29,13 +29,13 @@ final class RendererTests: XCTestCase {
 		let root = dir.appending(path: "Seriály/Show/Season 1")
 		try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 		for name in ["01 První.mkv", "02 Druhý.mkv"] { try Data([0]).write(to: root.appending(path: name)) }
-		let lib = Library(name: "Seriály", type: .shows, paths: [dir.appending(path: "Seriály").path(percentEncoded: false)
+		let lib = Library(name: "Seriály", paths: [dir.appending(path: "Seriály").path(percentEncoded: false)
 				.replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
 		let store = try Store(url: dir.appending(path: "index.sqlite"))
 		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
 		LibraryScanner(store: store, libraries: libs) { _ in }.scanAll(force: true)
 		let cat = LibraryCatalog(db: store.reader, libraries: libs)
-		let season = try XCTUnwrap(try cat.children("L\(libs[0].id)/shows", start: 0, count: 0).objects.first).id + "/1"
+		let season = try XCTUnwrap(try cat.children("Cshows/shows", start: 0, count: 0).objects.first).id + "/1"
 		let eps = try cat.children(season, start: 0, count: 0).objects
 		XCTAssertTrue(cat.nextEpisode(eps[0].id)?.id == eps[1].id && cat.nextEpisode(eps[1].id) == nil)
 		XCTAssertTrue(cat.search("PRVNI").map(\.id) == [eps[0].id] && cat.search("show").first?.isContainer == true)

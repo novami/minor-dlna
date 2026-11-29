@@ -52,17 +52,17 @@ final class MediaTests: XCTestCase {
 			_ = try await Prober.run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac"]
 				+ tags.flatMap { ["-metadata", $0] } + [root.appending(path: name).path], timeout: 30)
 		}
-		let lib = Library(name: "Hudba", type: .music, paths: [root.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
+		let lib = Library(name: "Hudba", paths: [root.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
 		let store = try Store(url: dir.appending(path: "index.sqlite"))
 		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
 		let scanner = LibraryScanner(store: store, libraries: libs) { _ in }
 		scanner.scanAll(force: true)
 		let cat = LibraryCatalog(db: store.reader, libraries: libs)
-		XCTAssertTrue(try cat.children("L\(libs[0].id)/artists", start: 0, count: 0).objects.map(\.title) == ["Složka"])
+		XCTAssertTrue(try cat.children("Cmusic/artists", start: 0, count: 0).objects.map(\.title) == ["Složka"])
 
 		do { let ok = await scanner.probePending(for: .seconds(30)) == false; XCTAssertTrue(ok) }
-		XCTAssertTrue(try cat.children("L\(libs[0].id)/artists", start: 0, count: 0).objects.map(\.title) == ["Kapela", "Složka"])
-		let albums = try cat.children("L\(libs[0].id)/albums", start: 0, count: 0).objects
+		XCTAssertTrue(try cat.children("Cmusic/artists", start: 0, count: 0).objects.map(\.title) == ["Kapela", "Složka"])
+		let albums = try cat.children("Cmusic/albums", start: 0, count: 0).objects
 		XCTAssertTrue(albums.map(\.title) == ["Album", "Deska"])
 		let track = try XCTUnwrap(try cat.children(albums[0].id, start: 0, count: 0).objects.first)
 		XCTAssertTrue(track.title.contains("Píseň") && track.artist == "Host" && (track.durationMs ?? 0) > 900)

@@ -114,18 +114,15 @@ nonisolated final class MetadataService: BackgroundService {
 		let movieKey = "i.title || '|' || IFNULL(i.year, '')"
 		let stale = """
 			status IN (0, 1) AND NOT (
-				(kind = 'movies' AND EXISTS (SELECT 1 FROM item i JOIN library l ON l.id = i.library_id
-					WHERE l.type = 'movies' AND \(movieKey) = title_match.query))
-				OR (kind = 'shows' AND EXISTS (SELECT 1 FROM show s JOIN library l ON l.id = s.library_id
-					WHERE l.type = 'shows' AND s.name || '|' = title_match.query)))
+				(kind = 'movies' AND EXISTS (SELECT 1 FROM item i WHERE i.category = 'movies' AND \(movieKey) = title_match.query))
+				OR (kind = 'shows' AND EXISTS (SELECT 1 FROM show s WHERE s.name || '|' = title_match.query)))
 			"""
 		let gone = try store.writer.transaction {
 			try store.writer.execute("""
 				INSERT OR IGNORE INTO title_match (kind, query)
-				SELECT DISTINCT 'movies', \(movieKey) FROM item i JOIN library l ON l.id = i.library_id
-				WHERE l.type = 'movies' AND i.mime LIKE 'video/%';
+				SELECT DISTINCT 'movies', \(movieKey) FROM item i WHERE i.category = 'movies';
 				INSERT OR IGNORE INTO title_match (kind, query)
-				SELECT 'shows', s.name || '|' FROM show s JOIN library l ON l.id = s.library_id WHERE l.type = 'shows'
+				SELECT 'shows', s.name || '|' FROM show s
 				""")
 			let ids = try store.writer.query("SELECT id FROM title_match WHERE poster = 1 AND \(stale)") { $0.int64(0) }
 			try store.writer.execute("DELETE FROM title_match WHERE \(stale)")

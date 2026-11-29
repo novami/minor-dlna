@@ -159,6 +159,30 @@ nonisolated final class Store: Sendable {
 			seen_at  INTEGER NOT NULL
 		);
 		""",
+		"""
+		-- The category moves from the library to the item; shows, artists, albums and genres are shared by all folders.
+		-- The index is built again, watch progress and metadata matches stay.
+		DELETE FROM library;
+		ALTER TABLE library DROP COLUMN type;
+		ALTER TABLE item ADD COLUMN category TEXT NOT NULL DEFAULT 'videos';
+		CREATE INDEX item_category ON item (category, sort_title);
+		DROP TABLE album;
+		DROP TABLE show;
+		DROP TABLE artist;
+		DROP TABLE genre;
+		CREATE TABLE show (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
+		CREATE TABLE artist (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
+		CREATE TABLE album (
+			id         INTEGER PRIMARY KEY,
+			artist_id  INTEGER NOT NULL REFERENCES artist ON DELETE CASCADE,
+			title      TEXT NOT NULL,
+			sort_title TEXT NOT NULL,
+			year       INTEGER,
+			UNIQUE (artist_id, title)
+		);
+		CREATE INDEX album_artist ON album (artist_id, sort_title);
+		CREATE TABLE genre (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, sort_name TEXT NOT NULL);
+		""",
 	]
 
 	static func migrate(_ db: Database) throws {
@@ -191,23 +215,28 @@ nonisolated final class Store: Sendable {
 	}
 
 	/// Makes the library table match the settings; returns library UUID → row id.
-	/// A library whose type changed is indexed again from scratch, as titles are parsed per type.
 	func syncLibraries(_ libs: [Library]) throws -> [UUID: Int64] {
 		try writer.transaction {
-			let rows = try writer.query("SELECT id, uuid, type FROM library") { ($0.int64(0), $0.text(1), $0.text(2)) }
+			let rows = try writer.query("SELECT id, uuid FROM library") { ($0.int64(0), $0.text(1)) }
 			var ids: [UUID: Int64] = [:]
-			for (id, uuid, type) in rows {
-				if let lib = libs.first(where: { $0.id.uuidString == uuid }), lib.type.rawValue == type {
+			for (id, uuid) in rows {
+				if let lib = libs.first(where: { $0.id.uuidString == uuid }) {
 					ids[lib.id] = id
 				} else {
 					try writer.run("DELETE FROM library WHERE id = ?", id)
 				}
 			}
 			for lib in libs where ids[lib.id] == nil {
-				ids[lib.id] = try writer.one("INSERT INTO library (uuid, type) VALUES (?, ?) RETURNING id",
-				                             lib.id.uuidString, lib.type.rawValue) { $0.int64(0) }
+				ids[lib.id] = try writer.one("INSERT INTO library (uuid) VALUES (?) RETURNING id", lib.id.uuidString) { $0.int64(0) }
+			}
+			// A removed library takes its items along; shows and albums only it had go too.
+			for table in Self.entityTables {
+				try writer.run("DELETE FROM \(table) WHERE id NOT IN (SELECT \(table)_id FROM item WHERE \(table)_id IS NOT NULL)")
 			}
 			return ids
 		}
 	}
+
+	/// Albums before artists, which they belong to.
+	static let entityTables = ["show", "album", "artist", "genre"]
 }

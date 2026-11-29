@@ -37,7 +37,7 @@ final class MetadataTests: XCTestCase {
 		try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 		try Data([0]).write(to: root.appending(path: "Cosy Dens (1999).mkv"))
 		try Data([0]).write(to: root.appending(path: "Zeta (2001).mkv"))
-		let lib = Library(name: "Filmy", type: .movies, paths: [root.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
+		let lib = Library(name: "Filmy", paths: [root.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
 		let store = try Store(url: dir.appending(path: "index.sqlite"))
 		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
 		LibraryScanner(store: store, libraries: libs) { _ in }.scanAll(force: true)
@@ -50,16 +50,24 @@ final class MetadataTests: XCTestCase {
 			""", Names.sortKey("Pelíšky"))
 
 		let cat = LibraryCatalog(db: store.reader, libraries: libs)
-		let all = try cat.children("L\(libs[0].id)/all", start: 0, count: 0).objects
+		let all = try cat.children("Cmovies/all", start: 0, count: 0).objects
 		XCTAssertTrue(all.map(\.title) == ["Pelíšky (1999)", "Zeta (2001)"])
 		let didl = DIDL.render(all, baseURL: "http://h:1")
 		XCTAssertTrue(didl.contains("<dc:description>Vánoce 1967.</dc:description>"))
 		XCTAssertTrue(didl.contains("/poster/"))
 
+		_ = try store.writer.run("UPDATE title_match SET genres = 'komedie, drama', cast = 'Jiří Kodet' WHERE query = 'Cosy Dens|1999'")
+		XCTAssertEqual(try cat.children("0", start: 0, count: 0).objects.map(\.title), ["Filmy"])
+		XCTAssertEqual(try cat.children("Cmovies/years", start: 0, count: 0).objects.map(\.title), ["2001", "1999"])
+		XCTAssertEqual(try cat.children("Cmovies/genres", start: 0, count: 0).objects.map(\.title), ["drama", "komedie"])
+		let actor = try XCTUnwrap(try cat.children("Cmovies/actors", start: 0, count: 0).objects.first)
+		XCTAssertEqual(try cat.children(actor.id, start: 0, count: 0).objects.map(\.title), ["Pelíšky (1999)"])
+		XCTAssertEqual(try cat.metadata(actor.id).parentID, "Cmovies/actors")
+
 		// The poster file is gone (cache cleared): the title is looked up again and the TV gets no dead link meanwhile.
 		try meta.refetchMissingPosters()
 		XCTAssertTrue(try store.reader.one("SELECT poster, checked_at FROM title_match WHERE query = 'Cosy Dens|1999'") { [$0.int(0), $0.int(1)] } == [0, 0])
-		XCTAssertTrue(!DIDL.render(try cat.children("L\(libs[0].id)/all", start: 0, count: 0).objects, baseURL: "http://h:1").contains("/poster/"))
+		XCTAssertTrue(!DIDL.render(try cat.children("Cmovies/all", start: 0, count: 0).objects, baseURL: "http://h:1").contains("/poster/"))
 	}
 }
 

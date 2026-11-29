@@ -30,7 +30,7 @@ final class DLNATests: XCTestCase {
 		try Data().write(to: dir.appending(path: "notes.txt"))
 		try Data([1]).write(to: dir.appending(path: "Sub/x.mp4"))
 
-		let lib = Library(name: "Filmy", type: .videos, paths: [dir.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
+		let lib = Library(name: "Filmy", paths: [dir.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
 		var settings = Settings(name: "Test")
 		settings.libraries = [lib]
 		let store = try Store(url: dir.appending(path: "index.sqlite"))
@@ -39,8 +39,8 @@ final class DLNATests: XCTestCase {
 		let routes = Routes(config: ServerConfig(settings: settings, version: "test", iconURL: nil), store: store, libraries: libs)
 		let router = routes.router()
 
-		let libID = "L\(libs[0].id)/folders"
-		let browse = await call(router, .post, "/cds/control", headers: browseAction, body: soapBrowse(libID))
+		let folderID = "Cvideos/folders"
+		let browse = await call(router, .post, "/cds/control", headers: browseAction, body: soapBrowse(folderID))
 		XCTAssertEqual(browse.status, .ok)
 		let didl = browse.text
 		XCTAssertTrue(didl.contains("&lt;dc:title&gt;Sub&lt;/dc:title&gt;"))

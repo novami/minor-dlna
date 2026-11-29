@@ -64,6 +64,21 @@ nonisolated enum Names {
 		return (cleanName(s), 0)
 	}
 
+	private static let camera = re(#"^(?:vid|img|mov|mvi|dsc[fn]?|pxl|gopr|gx|gh|dji|trim)[ _-]?\d|^(?:19|20)\d{2}[-_.]?\d{2}[-_.]?\d{2}"#,
+	                               .caseInsensitive)
+	private static let artwork = re(#"^(?:cover|folder|front|back|poster|fanart|banner|thumb|albumart.*|.*-(?:poster|fanart|banner|thumb))$"#,
+	                                .caseInsensitive)
+
+	/// A video named by a camera or phone ("VID_2023…", "2023-05-01 …").
+	static func isCameraFile(_ fileName: String) -> Bool { matches(camera, fileName) }
+
+	/// An image meant as the cover of the videos or music around it.
+	static func isArtwork(_ path: String) -> Bool { matches(artwork, stripExt((path as NSString).lastPathComponent)) }
+
+	private static func matches(_ r: NSRegularExpression, _ s: String) -> Bool {
+		r.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)) != nil
+	}
+
 	private static func showFromDirs(_ dirs: [String]) -> String {
 		dirs.last { capture(seasonDir, $0, 0) == nil }.map(cleanName) ?? ""
 	}

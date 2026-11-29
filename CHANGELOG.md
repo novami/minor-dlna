@@ -1,5 +1,11 @@
 # Changelog
 
+## Nevydáno
+
+- Typ knihovny se už nevybírá: obsah složek se třídí sám na Filmy, Seriály, Videa, Fotky a Hudbu a v kořeni jsou rovnou tyto kategorie ze všech složek.
+- Filmy a seriály lze procházet podle roku, žánru a herců.
+- Po aktualizaci se složky zaindexují znovu; pozice přehrávání a přiřazená metadata zůstanou.
+
 ## 1.1.0
 
 - Aplikace stojí na společné základně [minor-swift-core](https://github.com/novami/minor-swift-core) a šabloně minor-swift-starter: Xcode projekt, `Config/*.xcconfig`, CI, vydání a aktualizace z reusable workflows; logování `MinorLog`, heslo webu v Klíčence (`MinorKeychain`), aktualizace `MinorUpdater`.

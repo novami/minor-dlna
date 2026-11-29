@@ -1,21 +1,20 @@
 import Foundation
 
-nonisolated enum LibraryType: String, Codable, CaseIterable, Sendable {
+/// What an item is, decided by the scanner from the file; also the order of the root folders.
+nonisolated enum MediaCategory: String, CaseIterable, Sendable {
 	case movies, shows, videos, photos, music
 }
 
 nonisolated struct Library: Codable, Equatable, Identifiable, Sendable {
 	var id: UUID
 	var name: String
-	var type: LibraryType
 	var paths: [String]
 	/// Bookmarks of the folders by the path they were made for, so a moved or renamed folder is found again.
 	var bookmarks: [String: Data]?
 
-	init(id: UUID = UUID(), name: String, type: LibraryType, paths: [String], bookmarks: [String: Data]? = nil) {
+	init(id: UUID = UUID(), name: String, paths: [String], bookmarks: [String: Data]? = nil) {
 		self.id = id
 		self.name = name
-		self.type = type
 		self.paths = paths
 		self.bookmarks = bookmarks
 	}

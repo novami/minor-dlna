@@ -10,7 +10,7 @@ final class LibraryTests: XCTestCase {
 		let before = dir.appending(path: "Filmy"), after = dir.appending(path: "Filmy 2")
 		try FileManager.default.createDirectory(at: before, withIntermediateDirectories: true)
 		let path = LibraryBookmarks.resolve(try XCTUnwrap(LibraryBookmarks.bookmark(before.path))) ?? before.path
-		var libs = LibraryBookmarks.refresh([Library(name: "Filmy", type: .movies, paths: [path])])
+		var libs = LibraryBookmarks.refresh([Library(name: "Filmy", paths: [path])])
 		XCTAssertEqual(libs[0].paths, [path])
 		XCTAssertNotNil(libs[0].bookmarks?[path])
 		try FileManager.default.moveItem(at: before, to: after)
@@ -33,6 +33,18 @@ final class LibraryTests: XCTestCase {
 		XCTAssertTrue(Names.episode("Dokument.mkv") == nil)
 	}
 
+	func testCategories() {
+		let category = { (rel: String, photos: Bool) in LibraryScanner.categorize(.video, root: "/Disk", rel: rel, mostlyPhotos: photos) }
+		XCTAssertEqual(category("Film (2019).mkv", false), .movies)
+		XCTAssertEqual(category("Show.S01E02.mkv", false), .shows)
+		XCTAssertEqual(category("Narozeniny.mkv", false), .videos)
+		XCTAssertEqual(category("VID_2023 05.mp4", false), .videos)
+		XCTAssertEqual(category("2023-05-01 12.00.00.mp4", false), .videos)
+		XCTAssertEqual(category("Dovolená 2023.mp4", true), .videos)
+		XCTAssertEqual(LibraryScanner.categorize(.video, root: "/Show", rel: "Season 1/02 Díl.mkv", mostlyPhotos: false), .shows)
+		XCTAssertTrue(Names.isArtwork("/a/poster.jpg") && Names.isArtwork("/a/Film-fanart.jpg") && !Names.isArtwork("/a/IMG_1.jpg"))
+	}
+
 	func testCzechNaturalSort() {
 		let sorted = ["Žába", "zebra", "Část 10", "Část 9", "Cesta", "Řeka", "rak"].sorted { Names.sortKey($0) < Names.sortKey($1) }
 		XCTAssertTrue(sorted == ["Cesta", "Část 9", "Část 10", "rak", "Řeka", "zebra", "Žába"])
@@ -46,26 +58,26 @@ final class LibraryTests: XCTestCase {
 		for name in ["Show/Season 1/02 Druhý.mkv", "Show/Season 1/01 První.mkv", "Show/Season 1/01 První.cs.srt", "Jiný.S01E01.mkv"] {
 			try Data([0]).write(to: root.appending(path: name))
 		}
-		let lib = Library(name: "Seriály", type: .shows, paths: [root.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
+		let lib = Library(name: "Seriály", paths: [root.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
 		let store = try Store(url: dir.appending(path: "index.sqlite"))
 		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
 		let scanner = LibraryScanner(store: store, libraries: libs) { _ in }
 		scanner.scanAll(force: true)
 		let cat = LibraryCatalog(db: store.reader, libraries: libs)
 
-		let shows = try cat.children("L\(libs[0].id)/shows", start: 0, count: 0).objects
+		let shows = try cat.children("Cshows/shows", start: 0, count: 0).objects
 		XCTAssertTrue(shows.map(\.title) == ["Jiný", "Show"])
 		let seasons = try cat.children(shows[1].id, start: 0, count: 0).objects
 		XCTAssertTrue(seasons.map(\.title) == ["Série 1"])
 		let eps = try cat.children(seasons[0].id, start: 0, count: 0).objects
 		XCTAssertTrue(eps.map(\.title) == ["01. První", "02. Druhý"])
 		XCTAssertTrue(eps[0].subtitle?.hasSuffix("01 První.cs.srt") == true)
-		XCTAssertTrue(try cat.metadata(eps[0].id).parentID == "D" + String(try XCTUnwrap(store.reader.one("SELECT id FROM dir WHERE rel = 'Show/Season 1'") { $0.int64(0) })))
+		XCTAssertTrue(try cat.metadata(eps[0].id).parentID == "D\(try XCTUnwrap(store.reader.one("SELECT id FROM dir WHERE rel = 'Show/Season 1'") { $0.int64(0) }))/shows")
 		XCTAssertTrue(store.updateID() == 1)
 
 		try FileManager.default.removeItem(at: root.appending(path: "Jiný.S01E01.mkv"))
 		scanner.scanAll(force: true)
-		XCTAssertTrue(try cat.children("L\(libs[0].id)/shows", start: 0, count: 0).objects.map(\.title) == ["Show"])
+		XCTAssertTrue(try cat.children("Cshows/shows", start: 0, count: 0).objects.map(\.title) == ["Show"])
 		XCTAssertTrue(try cat.children(seasons[0].id, start: 0, count: 0).objects.map(\.id) == eps.map(\.id))
 		XCTAssertTrue(store.updateID() == 2)
 	}
