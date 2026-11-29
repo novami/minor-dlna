@@ -141,7 +141,7 @@ private struct EntryRow: View {
 						ProgressView(value: Double(min(entry.positionMs, d)), total: Double(d)).frame(width: 60)
 						Text("zbývá \(Self.time(d - entry.positionMs))")
 					}
-					if let n = entry.childCount, entry.kind == .folder { Text("\(n) položek") }
+					if let n = entry.childCount, entry.kind == .folder { Text(czech(n, "položka", "položky", "položek")) }
 				}
 				.font(.caption)
 				.foregroundStyle(.secondary)

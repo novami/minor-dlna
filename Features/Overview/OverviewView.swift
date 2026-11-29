@@ -13,7 +13,7 @@ struct OverviewView: View {
 			if let st = model.status, !st.ffmpeg || !st.ffprobe {
 				Section {
 					Label {
-						Text("Chybí \(st.ffmpeg ? "ffprobe" : "ffmpeg"). Bez něj se nepřevádí formáty, které televize neumí, a chybí délky, náhledy a tagy hudby. Nainstalujte ho příkazem `brew install ffmpeg`.")
+						Text("Chybí \(st.ffmpeg ? "ffprobe" : "ffmpeg"). Bez něj se nepřevádí formáty, které televize neumí, a chybí délky, náhledy a tagy hudby. Nainstalujte aplikaci znovu.")
 					} icon: {
 						Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
 					}

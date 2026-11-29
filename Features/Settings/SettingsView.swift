@@ -128,7 +128,7 @@ private struct TranscodeTab: View {
 		@Bindable var model = model
 		Form {
 			if model.status?.ffmpeg == false {
-				Text("ffmpeg nenalezen, převod nefunguje. Nainstalujte ho příkazem `brew install ffmpeg`.").foregroundStyle(.orange)
+				Text("ffmpeg nenalezen, převod nefunguje. Nainstalujte aplikaci znovu.").foregroundStyle(.orange)
 			}
 			Section {
 				LabeledContent("Nejvýš souběžných převodů") {
