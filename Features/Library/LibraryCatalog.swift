@@ -543,7 +543,7 @@ nonisolated struct LibraryCatalog: Sendable {
 		guard c == .shows, let show else { return title }
 		var code = String(format: "S%02dE%02d", season, episode)
 		switch tc {
-		case .season: code = String(format: "%02d.", episode)
+		case .season: code = episodeTitle == nil ? "\(episode). díl" : String(format: "%02d.", episode)
 		case .recent, .folder: code = "\(show) \(code)"
 		case .movie: break
 		}

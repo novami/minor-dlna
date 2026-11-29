@@ -85,14 +85,14 @@ nonisolated enum WebPage {
 	<div id="dock">
 	<div id="music" hidden><div>
 	  <div class="bar"><img id="m-art" alt="" hidden><div class="grow"><div id="m-title" class="title"></div><div id="m-info" class="sub"></div></div>
-	    <button id="m-prev" class="plain" aria-label="Předchozí">⏮</button><button id="m-play" class="plain">⏸</button><button id="m-next" class="plain" aria-label="Další">⏭</button>
+	    <button id="m-prev" class="plain" aria-label="Předchozí">⏮</button><button id="m-play" class="plain" aria-label="Přehrát nebo pozastavit">⏸</button><button id="m-next" class="plain" aria-label="Další">⏭</button>
 	    <button id="m-close" class="plain" aria-label="Zavřít">✕</button></div>
 	  <div class="bar sub"><span id="m-pos"></span><input id="m-seek" class="grow" type="range" min="0" value="0"><span id="m-dur"></span></div>
 	</div></div>
 	<div id="remote" hidden><div>
 	  <div class="bar"><div class="grow"><div id="r-title" class="title"></div><div id="r-state" class="sub"></div></div>
-	    <button id="r-play" class="plain">⏯</button><button id="r-stop" class="plain">⏹</button>
-	    <button id="r-mute" class="plain" hidden>🔇</button><span id="r-volbox" class="ticks" hidden><input id="r-vol" type="range" min="0" max="100" step="10"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
+	    <button id="r-play" class="plain" aria-label="Přehrát nebo pozastavit">⏯</button><button id="r-stop" class="plain" aria-label="Zastavit">⏹</button>
+	    <button id="r-mute" class="plain" aria-label="Ztlumit nebo obnovit zvuk" hidden>🔇</button><span id="r-volbox" class="ticks" hidden><input id="r-vol" type="range" min="0" max="100" step="10"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
 	  </div>
 	  <div class="bar sub"><span id="r-pos"></span><input id="seek" class="grow" type="range" min="0" value="0"><span id="r-dur"></span></div>
 	</div></div>
@@ -134,6 +134,8 @@ nonisolated enum WebPage {
 	  refreshTV();
 	}
 
+	// "1 položka", "3 položky", "5 položek".
+	const itemCount = n => n + (n === 1 ? ' položka' : n >= 2 && n <= 4 ? ' položky' : ' položek');
 	function row(e) {
 	  const li = el('li', null, e.kind === 'folder' ? 'folder' : '');
 	  if (e.artPath) { const img = el('img'); img.loading = 'lazy'; img.src = e.artPath; img.alt = ''; li.append(img); } else li.append(el('span', null, 'ph'));
@@ -142,7 +144,7 @@ nonisolated enum WebPage {
 	  if (e.durationMs) sub.append(el('span', time(e.durationMs)));
 	  if (e.watched) sub.append(el('span', '✓ zhlédnuto'));
 	  else if (e.positionMs > 0 && e.durationMs) { const p = el('progress'); p.max = e.durationMs; p.value = e.positionMs; sub.append(p, el('span', 'zbývá ' + time(e.durationMs - e.positionMs))); }
-	  if (e.kind === 'folder' && e.childCount != null) sub.append(el('span', e.childCount + ' položek'));
+	  if (e.kind === 'folder' && e.childCount != null) sub.append(el('span', itemCount(e.childCount)));
 	  li.append(mid);
 	  if (e.kind === 'folder') li.addEventListener('click', () => open(e.id, e.title));
 	  if (e.kind === 'video' || e.kind === 'audio') {
