@@ -1,20 +1,31 @@
 import Foundation
 import Network
+import Synchronization
 
 /// HTTP/1.1 server on Network.framework: keep-alive, bounded heads and bodies, timeouts, streamed bodies.
 /// Only clients on private networks are served.
 nonisolated final class HTTPServer: Sendable {
-	static let maxConnections = 64
-	static let headTimeout: Duration = .seconds(20)
-	static let idleTimeout: Duration = .seconds(60)
+	/// How long clients may take; a stalled one must not keep its connection for ever.
+	struct Limits: Sendable {
+		var connections = 128
+		/// The whole head, or the whole body, of one request.
+		var request: Duration = .seconds(20)
+		/// Between requests on a kept-alive connection.
+		var idle: Duration = .seconds(60)
+		/// One piece of a response; generous, as a paused TV stops reading.
+		var send: Duration = .seconds(1800)
+	}
 
 	let port: Int
 	let serverName: String
 	let handler: @Sendable (HTTPRequest) async -> HTTPResponse
 	let chunkSize = 256 * 1024
+	let limits: Limits
+	private let open = Mutex(0)
 
-	init(port: Int, serverName: String, handler: @escaping @Sendable (HTTPRequest) async -> HTTPResponse) {
+	init(port: Int, serverName: String, limits: Limits = Limits(), handler: @escaping @Sendable (HTTPRequest) async -> HTTPResponse) {
 		self.port = port
+		self.limits = limits
 		self.serverName = serverName
 		self.handler = handler
 	}
@@ -24,7 +35,6 @@ nonisolated final class HTTPServer: Sendable {
 		guard let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { throw HTTPServerError.invalidPort }
 		let failure = FailureBox()
 		let listener = try NetworkListener(using: .parameters { TCP().noDelay(true) }.localPort(p).localEndpointReuseAllowed(true))
-			.newConnectionLimit(Self.maxConnections)
 			.onStateUpdate { _, state in
 				switch state {
 				case .ready: onReady()
@@ -43,8 +53,19 @@ nonisolated final class HTTPServer: Sendable {
 	// MARK: Connection
 
 	private func serve(_ c: NetworkConnection<TCP>) async {
+		// NetworkListener.newConnectionLimit counts every connection ever accepted, so the cap is kept here.
+		let free = open.withLock { n in
+			guard n < limits.connections else { return false }
+			n += 1
+			return true
+		}
+		guard free else {
+			try? await send(c, HTTPResponse(status: .serviceUnavailable), head: false, keepAlive: false, http11: true)
+			return
+		}
+		defer { open.withLock { $0 -= 1 } }
 		let ip = Self.address(c.remoteEndpoint)
-		guard AccessPolicy.allows(ip) else {
+		guard AccessPolicy.allows(ip), !AccessPolicy.isTunnel(Self.address(c.localEndpoint)) else {
 			try? await send(c, HTTPResponse(status: .forbidden), head: false, keepAlive: false, http11: true)
 			return
 		}
@@ -53,7 +74,7 @@ nonisolated final class HTTPServer: Sendable {
 		while !Task.isCancelled {
 			let head: HTTPParser.Head
 			do {
-				switch try await readHead(c, &buffer, timeout: first ? Self.headTimeout : Self.idleTimeout) {
+				switch try await readHead(c, &buffer, timeout: first ? limits.request : limits.idle) {
 				case .closed: return
 				case let .invalid(status):
 					try? await send(c, HTTPResponse(status: status), head: false, keepAlive: false, http11: true)
@@ -62,6 +83,10 @@ nonisolated final class HTTPServer: Sendable {
 				}
 			} catch { return }
 			first = false
+			guard AccessPolicy.allowsHost(head.headers[.host]) else {
+				try? await send(c, HTTPResponse(status: .forbidden), head: false, keepAlive: false, http11: true)
+				return
+			}
 			var request = HTTPRequest(method: head.method, path: head.path, query: head.query, headers: head.headers, remoteIP: ip)
 			if head.contentLength > 0 {
 				guard let body = try? await readBody(c, &buffer, length: head.contentLength) else { return }
@@ -86,6 +111,8 @@ nonisolated final class HTTPServer: Sendable {
 	}
 
 	private func readHead(_ c: NetworkConnection<TCP>, _ buffer: inout Data, timeout: Duration) async throws -> HeadResult {
+		var deadline = ContinuousClock.now + timeout
+		var started = false
 		while true {
 			switch HTTPParser.parseHead(buffer) {
 			case let .head(head, consumed):
@@ -93,15 +120,21 @@ nonisolated final class HTTPServer: Sendable {
 				return .head(head)
 			case let .invalid(status): return .invalid(status)
 			case .needMore:
-				guard let chunk = try await receive(c, timeout: timeout), !chunk.isEmpty else { return .closed }
+				// Once a request begins, it has to arrive whole in time, however slowly its bytes trickle in.
+				if !started, !buffer.isEmpty {
+					started = true
+					deadline = min(deadline, .now + limits.request)
+				}
+				guard let chunk = try await receive(c, until: deadline), !chunk.isEmpty else { return .closed }
 				buffer.append(chunk)
 			}
 		}
 	}
 
 	private func readBody(_ c: NetworkConnection<TCP>, _ buffer: inout Data, length: Int) async throws -> Data {
+		let deadline = ContinuousClock.now + limits.request
 		while buffer.count < length {
-			guard let chunk = try await receive(c, timeout: Self.headTimeout), !chunk.isEmpty else { throw HTTPServerError.closed }
+			guard let chunk = try await receive(c, until: deadline), !chunk.isEmpty else { throw HTTPServerError.closed }
 			buffer.append(chunk)
 		}
 		let body = buffer.prefix(length)
@@ -109,17 +142,31 @@ nonisolated final class HTTPServer: Sendable {
 		return Data(body)
 	}
 
-	/// nil on timeout.
-	private func receive(_ c: NetworkConnection<TCP>, timeout: Duration) async throws -> Data? {
+	/// nil once the deadline passed.
+	private func receive(_ c: NetworkConnection<TCP>, until deadline: ContinuousClock.Instant) async throws -> Data? {
 		try await withThrowingTaskGroup(of: Data?.self) { group in
 			group.addTask { try await c.receive(atLeast: 1, atMost: 64 * 1024).content }
 			group.addTask {
-				try await Task.sleep(for: timeout)
+				try await Task.sleep(until: deadline, clock: .continuous)
 				return nil
 			}
 			defer { group.cancelAll() }
 			guard let first = try await group.next() else { return nil }
 			return first
+		}
+	}
+
+	/// Sends, giving up on a client that stopped reading.
+	private func transmit(_ c: NetworkConnection<TCP>, _ data: Data, end: Bool = false) async throws {
+		let timeout = limits.send
+		try await withThrowingTaskGroup(of: Void.self) { group in
+			group.addTask { try await c.send(data, endOfStream: end) }
+			group.addTask {
+				try await Task.sleep(for: timeout)
+				throw HTTPServerError.stalled
+			}
+			defer { group.cancelAll() }
+			try await group.next()
 		}
 	}
 
@@ -147,13 +194,13 @@ nonisolated final class HTTPServer: Sendable {
 		}
 		var text = "HTTP/1.1 \(response.status.code) \(response.status.reason)\r\n"
 		for f in headers.fields { text += "\(f.name.name): \(Self.clean(f.value))\r\n" }
-		try await c.send(Data((text + "\r\n").utf8))
+		try await transmit(c, Data((text + "\r\n").utf8))
 		if headOnly { return }
 		let awake: SleepGuard.Hold? = if case .empty = response.body { nil } else if case .data = response.body { nil } else { SleepGuard.shared.hold() }
 		defer { withExtendedLifetime(awake) {} }
 		switch response.body {
 		case .empty: break
-		case let .data(d): try await c.send(d)
+		case let .data(d): try await transmit(c, d)
 		case let .file(path, offset, length): try await sendFile(c, path: path, offset: offset, length: length)
 		case let .stream(produce):
 			let writer = BodyWriter { data in
@@ -161,14 +208,14 @@ nonisolated final class HTTPServer: Sendable {
 					var frame = Data(String(data.count, radix: 16).utf8 + [13, 10])
 					frame.append(data)
 					frame.append(contentsOf: [13, 10])
-					try await c.send(frame)
+					try await self.transmit(c, frame)
 				} else {
-					try await c.send(data)
+					try await self.transmit(c, data)
 				}
 			}
 			try await produce(writer)
-			if chunked { try await c.send(Data("0\r\n\r\n".utf8)) }
-			if !keepAlive || !chunked { try await c.send(Data(), endOfStream: true) }
+			if chunked { try await transmit(c, Data("0\r\n\r\n".utf8)) }
+			if !keepAlive || !chunked { try await transmit(c, Data(), end: true) }
 		}
 	}
 
@@ -183,7 +230,7 @@ nonisolated final class HTTPServer: Sendable {
 			let chunk = try await Self.read(fh, n)
 			guard !chunk.isEmpty else { throw HTTPServerError.closed } // the file shrank
 			left -= Int64(chunk.count)
-			try await c.send(chunk)
+			try await transmit(c, chunk)
 		}
 	}
 
@@ -213,7 +260,7 @@ nonisolated final class HTTPServer: Sendable {
 }
 
 nonisolated enum HTTPServerError: Error {
-	case invalidPort, closed
+	case invalidPort, closed, stalled
 }
 
 private nonisolated final class FailureBox: @unchecked Sendable {

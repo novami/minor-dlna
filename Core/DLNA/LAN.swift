@@ -33,6 +33,24 @@ nonisolated struct LANInterface: Sendable, Equatable {
 		return out
 	}
 
+	/// Addresses of VPN and other tunnel interfaces.
+	static func tunnelAddresses() -> Set<String> {
+		var head: UnsafeMutablePointer<ifaddrs>?
+		guard getifaddrs(&head) == 0, let first = head else { return [] }
+		defer { freeifaddrs(head) }
+		var out: Set<String> = []
+		for p in sequence(first: first, next: { $0.pointee.ifa_next }) {
+			let name = String(cString: p.pointee.ifa_name)
+			guard ["utun", "ipsec", "ppp", "tun", "tap"].contains(where: name.hasPrefix), let addr = p.pointee.ifa_addr,
+			      [sa_family_t(AF_INET), sa_family_t(AF_INET6)].contains(addr.pointee.sa_family) else { continue }
+			var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+			guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+			let text = String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+			out.insert(String(text.split(separator: "%").first ?? ""))
+		}
+		return out
+	}
+
 	static func format(_ a: in_addr_t) -> String {
 		var addr = in_addr(s_addr: a)
 		var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
@@ -47,6 +65,22 @@ nonisolated struct LANInterface: Sendable, Equatable {
 }
 
 nonisolated enum AccessPolicy {
+	/// A connection that arrived through a VPN: the libraries are for the home network only.
+	static func isTunnel(_ localIP: String) -> Bool {
+		let ip = localIP.hasPrefix("::ffff:") ? String(localIP.dropFirst(7)) : localIP
+		return LANInterface.tunnelAddresses().contains(ip)
+	}
+
+	/// The Host header must be an address or a name only the local network resolves. A web page that rebinds its
+	/// own domain to this Mac (DNS rebinding) still sends that domain here.
+	static func allowsHost(_ authority: String?) -> Bool {
+		guard let authority, !authority.isEmpty, !authority.hasPrefix("[") else { return true }
+		var host = String(authority.prefix { $0 != ":" }).lowercased()
+		if host.hasSuffix(".") { host.removeLast() }
+		return LANInterface.parse(host) != nil || !host.contains(".")
+			|| [".local", ".lan", ".home.arpa", ".localdomain"].contains(where: host.hasSuffix)
+	}
+
 	/// Only private, link-local and loopback addresses may talk to the server.
 	static func allows(_ ip: String) -> Bool {
 		let v4 = ip.hasPrefix("::ffff:") ? String(ip.dropFirst(7)) : ip
