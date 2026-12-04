@@ -5,4 +5,4 @@ UPDATE_REPOSITORY = novami/minor-dlna
 APP_CATEGORY = public.app-category.video
 
 // Apple Developer Team ID (not secret). Required for Release builds.
-DEVELOPMENT_TEAM =
+DEVELOPMENT_TEAM = 8SX425CQF3
