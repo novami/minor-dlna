@@ -22,7 +22,7 @@ Mediální server pro macOS ve Swiftu. Přidáte složky s videi, fotkami a hudb
 
 ## Instalace
 
-Hotová verze je v [GitHub Releases](https://github.com/novami/minor-dlna/releases) (podepsaná Developer ID, notarizovaná). Aktualizace hlídá `MinorUpdater` ze [minor-swift-core](https://github.com/novami/minor-swift-core): ověří SHA-256, podpis stejného týmu, shodné Bundle ID a vyšší verzi.
+Poslední verzi `MinorDLNA-X.Y.Z.zip` stáhněte z [GitHub Releases](https://github.com/novami/minor-dlna/releases/latest), rozbalte a přetáhněte `MinorDLNA.app` do Aplikací (podepsaná Developer ID, notarizovaná). Aktualizace hlídá `MinorUpdater` ze [minor-swift-core](https://github.com/novami/minor-swift-core): ověří SHA-256, podpis stejného týmu, shodné Bundle ID a vyšší verzi.
 
 **Přechod z verze 1.0:** Bundle ID se změnilo na `cz.novami.minor.dlna`, takže 1.0 se sama neaktualizuje; novou verzi stáhněte ručně a starou ukončete, jinak obě obsadí stejný port. Data se nepřenášejí, knihovny se přidají znovu.
 
