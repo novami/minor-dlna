@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- Opraveno: filmy bez roku v názvu (např. „Film 1 CZ dabing“ nebo rok za „=“) se řadily do Videí místo Filmů. Po aktualizaci se přeřadí samy při dalším průchodu knihovny.
+
 ## 1.1.0
 
 - Typ knihovny se už nevybírá: obsah složek se třídí sám na Filmy, Seriály, Videa, Fotky a Hudbu a v kořeni jsou rovnou tyto kategorie ze všech složek.
