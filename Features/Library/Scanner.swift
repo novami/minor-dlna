@@ -267,7 +267,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 	}
 
 	/// Audio is music and images are photos. A video is an episode by its name or folder, else a movie when the name
-	/// has a year, unless it comes from a camera or lies among photos.
+	/// has a year or release tags, unless it comes from a camera or lies among photos.
 	static func categorize(_ kind: MediaKind, root: String, rel: String, mostlyPhotos: Bool) -> MediaCategory {
 		switch kind {
 		case .audio: return .music
@@ -276,7 +276,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 			if mostlyPhotos { return .videos }
 			if episode(root: root, rel: rel) != nil { return .shows }
 			let name = (rel as NSString).lastPathComponent
-			return Names.movie(name).year > 0 && !Names.isCameraFile(name) ? .movies : .videos
+			return (Names.movie(name).year > 0 || Names.hasReleaseTags(name)) && !Names.isCameraFile(name) ? .movies : .videos
 		}
 	}
 

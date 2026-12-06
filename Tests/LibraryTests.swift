@@ -56,6 +56,8 @@ final class LibraryTests: XCTestCase {
 	func testCategories() {
 		let category = { (rel: String, photos: Bool) in LibraryScanner.categorize(.video, root: "/Disk", rel: rel, mostlyPhotos: photos) }
 		XCTAssertEqual(category("Film (2019).mkv", false), .movies)
+		XCTAssertEqual(category("Sám doma 1 Cz Dabing.mkv", false), .movies)
+		XCTAssertEqual(category("Smrtonosná past 1 =1988..-CZ.mkv", false), .movies)
 		XCTAssertEqual(category("Show.S01E02.mkv", false), .shows)
 		XCTAssertEqual(category("Narozeniny.mkv", false), .videos)
 		XCTAssertEqual(category("VID_2023 05.mp4", false), .videos)
