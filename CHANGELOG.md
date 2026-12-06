@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2
+
+- Updates are installed automatically (the app restarts). It waits while something is being streamed, and the option can be turned off in Settings.
+- An app that runs from a temporary read-only copy (a quarantined app not moved by Finder) now says how to fix it instead of opening GitHub.
+
 ## 1.1.1
 
 - Fixed: movies without a year in the name (for example "Film 1 CZ dabing" or a year after "=") were put into Videos instead of Movies. After the update they are moved on the next library scan.
