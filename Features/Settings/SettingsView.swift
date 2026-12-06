@@ -53,6 +53,8 @@ private struct GeneralTab: View {
 			Section {
 				Toggle("Automaticky kontrolovat aktualizace", isOn: Bindable(model.updater).automaticChecks)
 					.disabled(!model.updater.isAvailable)
+				Toggle("Aktualizace instalovat automaticky (aplikace se restartuje)", isOn: Bindable(model.updater).automaticInstall)
+					.disabled(!model.updater.isAvailable || !model.updater.automaticChecks)
 				LabeledContent("Aktuální verze", value: AppModel.version)
 				UpdateRow(updater: model.updater)
 			} header: {

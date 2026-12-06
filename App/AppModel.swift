@@ -42,6 +42,8 @@ final class AppModel {
 
 	init() {
 		tv = TVModel(server: server)
+		// A restart for an update would cut the stream.
+		updater.canInstallNow = { SleepGuard.shared.active == 0 }
 		AppDelegate.shutdown = { [server] in await server.stop() }
 		do {
 			settings = try SettingsStore.load()
