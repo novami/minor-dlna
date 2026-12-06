@@ -2,30 +2,30 @@
 
 ## 1.1.1
 
-- Opraveno: filmy bez roku v názvu (např. „Film 1 CZ dabing“ nebo rok za „=“) se řadily do Videí místo Filmů. Po aktualizaci se přeřadí samy při dalším průchodu knihovny.
+- Fixed: movies without a year in the name (for example "Film 1 CZ dabing" or a year after "=") were put into Videos instead of Movies. After the update they are moved on the next library scan.
 
 ## 1.1.0
 
-- Typ knihovny se už nevybírá: obsah složek se třídí sám na Filmy, Seriály, Videa, Fotky a Hudbu a v kořeni jsou rovnou tyto kategorie ze všech složek.
-- Filmy a seriály lze procházet podle roku, žánru a herců.
-- Položku lze v aplikaci i na webu označit jako nezhlédnutou; pozice přehrávání zůstane i po přejmenování souboru.
-- Přísnější ochrana sítě: kontrola hlavičky `Host`, žádná spojení přes VPN, časové limity, omezení pokusů o přihlášení celkem, odpovědi televizí jen z jejich adresy.
-- ffmpeg 9.1, jen s protokoly `file` a `pipe` a s potřebnými formáty a kodeky (poloviční velikost).
-- Opraveno: server po větším počtu spojení nepřestane odpovídat.
-- Opraveno: jeden vadný titul nezastaví stahování metadat, po změně IP adresy se server znovu ohlásí, nepovedené náhledy se zkoušejí znovu a hledání s mnoha shodami vrací první podle abecedy.
-- Opraveno: pozice přehrávání a „zhlédnuto“ se ukazují i u souborů dostupných přes symlink.
-- Opraveno: prochází se i složka knihovny, která je sama symlink.
-- Opraveno skloňování počtu položek, díl bez názvu se jmenuje „1. díl“, tlačítka přehrávání na webu mají popisky pro čtečky obrazovky.
-- Aplikace stojí na společné základně [minor-swift-core](https://github.com/novami/minor-swift-core) a šabloně minor-swift-starter: Xcode projekt, `Config/*.xcconfig`, CI, vydání a aktualizace z reusable workflows; logování `MinorLog`, heslo webu v Klíčence (`MinorKeychain`), aktualizace `MinorUpdater`.
-- **Nové Bundle ID `cz.novami.minor.dlna`** (dříve `cz.minordlna.app`). Verze 1.0 se sama neaktualizuje a data se nepřenášejí.
-- HTTP server a SSDP na Network.framework (`NetworkListener`), bez Hummingbird, SwiftNIO a dalších knihoven; SSDP multicast přes BSD sokety, protože Network.framework bez entitlementu multicast nedoručuje.
-- ffmpeg je přibalený (LGPL build z oficiálního zdroje, `Scripts/build-ffmpeg.sh`), už se nehledá v Homebrew. Bez libx264: video se kóduje jen přes VideoToolbox, volba „Převádět hardwarově“ zmizela.
-- Přísnější ochrana: soubor mimo knihovny se neservíruje (symlinky se rozeberou), limity hlaviček a těla, 403 na `..` v cestě, webové rozhraní z LAN je vypnuté, dokud se nenastaví PIN nebo heslo (nejméně 6 znaků).
-- Knihovny se ukládají i jako bookmarky; přesunutá nebo přejmenovaná složka se najde.
-- Během streamování a převodu se Mac neuspí; při ukončení aplikace server pošle `ssdp:byebye` a ukončí ffmpeg.
-- Minimálně macOS 26, jen Apple Silicon; testy v XCTest; SwiftLint povinný.
-- Odstraněno: vlastní updater s Ed25519, `packaging/`, Makefile, vlastní workflows, `docs/SWIFT.md`.
+- The library type is no longer chosen. The content of folders is sorted automatically into Movies, Shows, Videos, Photos and Music, and the root shows these categories straight away, merged from all folders.
+- Movies and shows can be browsed by year, genre and actor.
+- An item can be marked as unwatched in the app and on the web. The playback position is kept even after the file is renamed.
+- Stricter network protection: `Host` header check, no connections over a VPN, timeouts, a total limit on sign-in attempts, TV responses accepted only from the TV's own address.
+- ffmpeg 9.1 with only the `file` and `pipe` protocols and the needed formats and codecs (half the size).
+- Fixed: the server no longer stops responding after a larger number of connections.
+- Fixed: one faulty title no longer stops the metadata download, the server announces itself again after an IP address change, failed thumbnails are retried, and a search with many matches returns the first ones alphabetically.
+- Fixed: playback position and "watched" are shown also for files reachable through a symlink.
+- Fixed: a library folder that is itself a symlink is now scanned too.
+- Fixed Czech plural forms of item counts, an untitled episode is named "Episode 1", and the web playback buttons have labels for screen readers.
+- The app is built on the shared base [minor-swift-core](https://github.com/novami/minor-swift-core) and the minor-swift-starter template: Xcode project, `Config/*.xcconfig`, CI, releases and updates from reusable workflows, `MinorLog` logging, the web password in the Keychain (`MinorKeychain`) and `MinorUpdater` updates.
+- **New Bundle ID `cz.novami.minor.dlna`** (previously `cz.minordlna.app`). Version 1.0 does not update itself and data is not migrated.
+- The HTTP server and SSDP use Network.framework (`NetworkListener`), without Hummingbird, SwiftNIO and other libraries. SSDP multicast goes through BSD sockets, because Network.framework does not deliver multicast without an entitlement.
+- ffmpeg is bundled (an LGPL build from the official source, `Scripts/build-ffmpeg.sh`) and is no longer looked up in Homebrew. Without libx264, video is encoded only through VideoToolbox and the "Convert in hardware" option is gone.
+- Stricter protection: a file outside the libraries is not served (symlinks are resolved), header and body limits, 403 on `..` in the path, the web interface from the LAN is off until a PIN or password (at least 6 characters) is set.
+- Libraries are also stored as bookmarks, so a moved or renamed folder is found again.
+- The Mac does not sleep during streaming and conversion. On quit the server sends `ssdp:byebye` and stops ffmpeg.
+- macOS 26 minimum, Apple Silicon only. Tests in XCTest. SwiftLint is required.
+- Removed: the custom updater with Ed25519, `packaging/`, the Makefile, custom workflows and `docs/SWIFT.md`.
 
 ## 1.0.0
 
-První vydání čistě Swiftové aplikace.
+The first release of the pure Swift app.
