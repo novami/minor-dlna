@@ -19,7 +19,7 @@ nonisolated enum Names {
 	private static let nxn = re(#"(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?:[^a-z0-9]|$)"#, .caseInsensitive)
 	private static let seasonDir = re(#"^(?:season|s[eé]rie|serie|sezona|sezóna|s)[ ._-]*(\d{1,2})$"#, .caseInsensitive)
 	private static let leadNum = re(#"^(?:e|ep|episode|díl|dil)?[ ._-]*(\d{1,3})(?:[ ._-]+(.*))?$"#)
-	private static let year = re(#"(?:^|[ ._(\[-])((?:19|20)\d{2})(?=[ ._)\]-]|$)"#)
+	private static let year = re(#"(?:^|[ ._(\[=-])((?:19|20)\d{2})(?=[ ._)\]-]|$)"#)
 	// swiftlint:disable:next line_length
 	private static let junk = re(#"[ ._(\[-](?:2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr|hdr10|dv|bluray|blu-ray|bdrip|brrip|remux|web-?dl|webrip|web|hdtv|dvdrip|dvd|x264|x265|h264|h265|hevc|avc|xvid|aac|ac3|dts|atmos|10bit|proper|repack|extended|unrated|cz|czech|dabing|titulky|sk)(?:[ ._)\]-]|$)"#, .caseInsensitive)
 
@@ -62,6 +62,12 @@ nonisolated enum Names {
 			s = base.substring(to: m.range.location)
 		}
 		return (cleanName(s), 0)
+	}
+
+	/// Release tags such as "CZ", "dabing" or "1080p" mark a movie even without a year.
+	static func hasReleaseTags(_ fileName: String) -> Bool {
+		let base = stripExt(fileName)
+		return matches(junk, base) && !isCameraFile(fileName)
 	}
 
 	private static let camera = re(#"^(?:vid|img|mov|mvi|dsc[fn]?|pxl|gopr|gx|gh|dji|trim)[ _-]?\d|^(?:19|20)\d{2}[-_.]?\d{2}[-_.]?\d{2}"#,
