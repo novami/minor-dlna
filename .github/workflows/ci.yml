@@ -14,10 +14,10 @@ permissions:
 
 jobs:
   lint:
-    uses: novami/minor-swift-core/.github/workflows/lint.yml@c6f8cec7b4b839c43e3c4b0ae0ca2775820b1a07 # 0.1.6
+    uses: novami/minor-swift-core/.github/workflows/lint.yml@6a65929d56c4d8eaf04b261a917bef139d4e1fee # main, after 0.1.9
 
   test:
-    uses: novami/minor-swift-core/.github/workflows/app-test.yml@c6f8cec7b4b839c43e3c4b0ae0ca2775820b1a07 # 0.1.6
+    uses: novami/minor-swift-core/.github/workflows/app-test.yml@6a65929d56c4d8eaf04b261a917bef139d4e1fee # main, after 0.1.9
     with:
       scheme: MinorDLNA
       cache-path: build/ffmpeg/out
