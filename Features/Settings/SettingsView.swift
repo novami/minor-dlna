@@ -57,6 +57,7 @@ private struct GeneralTab: View {
 				lastCheck: "Poslední kontrola",
 				never: "Dosud nikdy",
 				checkNow: "Zkontrolovat a případně aktualizovat nyní",
+				postponed: "Aktualizace se nainstaluje, jakmile aplikace nebude streamovat.",
 				reason: { $0 == "Updates are disabled for unsigned builds" ? "Aktualizace jsou u nepodepsaných sestavení vypnuté." : $0 }
 			))
 		}
