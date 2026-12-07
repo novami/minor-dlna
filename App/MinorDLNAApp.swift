@@ -33,7 +33,7 @@ private struct MenuContent: View {
 		Text(model.settings.name)
 		Text(model.statusText)
 		if case let .available(version, _) = model.updater.state {
-			Button("Nainstalovat verzi \(version)") { Task { await model.updater.installUpdate() } }
+			Button("Nainstalovat verzi \(String(describing: version))") { Task { await model.updater.installUpdate() } }
 		}
 		if let st = model.tv.status, st.state != .stopped {
 			Divider()

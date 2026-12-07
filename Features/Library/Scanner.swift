@@ -384,7 +384,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 			let isMissing = { (path: String) in missingRoots.contains { path.hasPrefix($0 + "/") } }
 			let gone = items.filter { !isMissing($0.key) }
 			try moveProgress(from: gone, to: added)
-			for (path, e) in gone {
+			for e in gone.values {
 				try db.run("DELETE FROM item WHERE id = ?", e.id)
 				st.removed += 1
 			}
