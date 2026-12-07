@@ -69,6 +69,9 @@ private struct UpdatesTab: View {
 				never: "Dosud nikdy",
 				checkNow: "Zkontrolovat a případně aktualizovat nyní",
 				postponed: "Aktualizace se nainstaluje, jakmile aplikace nebude streamovat.",
+				downloading: "Stahuji aktualizaci…",
+				installing: "Staženo. Instaluji a restartuji aplikaci…",
+				restartNeeded: "Aktualizace je nainstalovaná. Ukonči aplikaci, znovu se otevře sama.",
 				reason: { $0 == "Updates are disabled for unsigned builds" ? "Aktualizace jsou u nepodepsaných sestavení vypnuté." : $0 }
 			))
 		}
