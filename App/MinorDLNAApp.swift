@@ -15,15 +15,17 @@ struct MinorDLNAApp: App {
 				.task { model.updater.startAutomaticChecks() }
 		}
 		.defaultSize(width: 860, height: 640)
-		SwiftUI.Settings {
-			SettingsView().environment(model)
+		.commands {
+			CommandGroup(replacing: .appSettings) {
+				Button("Nastavení…") { SettingsWindow.shared.show(model: model) }
+					.keyboardShortcut(",")
+			}
 		}
 	}
 }
 
 private struct MenuContent: View {
 	@Environment(AppModel.self) private var model
-	@Environment(\.openSettings) private var openSettings
 	@Environment(\.openWindow) private var openWindow
 
 	var body: some View {
@@ -48,9 +50,7 @@ private struct MenuContent: View {
 			if let url = model.webURL { NSWorkspace.shared.open(url) }
 		}
 		Button("Nastavení…") {
-			// A menu bar app is never active on its own, so the window would open behind others.
-			NSApp.activate()
-			openSettings()
+			SettingsWindow.shared.show(model: model)
 		}
 		.keyboardShortcut(",")
 		Toggle("Spouštět při přihlášení", isOn: $model.launchAtLogin)
