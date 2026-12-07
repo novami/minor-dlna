@@ -4,7 +4,7 @@
 - The target platform is macOS 26+ on Apple Silicon. Swift 6 with strict concurrency and `MainActor` as the default isolation. Network and data code belongs in `Core/` and `Features/` and is `nonisolated` or an actor. External libraries only by agreement. `minor-swift-core` and the bundled ffmpeg (LGPL build only) are allowed.
 - Indent with tabs (`.editorconfig`). Keep comments short and only where the code is not enough. Cover new behavior with a small test in `Tests/` (XCTest).
 - Commit messages: lowercase, past tense, one logical change.
-- A pull request runs CI (`.github/workflows/ci.yml`): `lint / swiftlint` and `test / xctest` from minor-swift-core.
+- A pull request runs CI (`.github/workflows/ci.yml`): `lint / swiftlint` and `test / xctest` from minor-swift-core. Tests of own branches run only after the merge to `main`, so run the whole suite before every push. A release needs passed tests of its commit.
 
 ## Releases (maintainer only)
 
