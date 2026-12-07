@@ -142,7 +142,7 @@ nonisolated final class SSDPService: BackgroundService {
 }
 
 // DateFormatter is thread-safe since macOS 10.9.
-nonisolated(unsafe) let httpDate: DateFormatter = {
+nonisolated let httpDate: DateFormatter = {
 	let f = DateFormatter()
 	f.locale = Locale(identifier: "en_US_POSIX")
 	f.timeZone = TimeZone(identifier: "GMT")
