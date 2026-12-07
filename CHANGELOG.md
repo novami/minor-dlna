@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.3
 
 - The Updates tab in Settings is the same in every Minor app: one automatic updates switch, current version, last check and a check-and-update button.
 - The Conversion tab has its own icon.
