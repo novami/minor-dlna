@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The Updates section at the bottom of General settings is the same in every Minor app: one automatic updates switch, current version, last check and a check-and-update button.
+- The Updates tab in Settings is the same in every Minor app: one automatic updates switch, current version, last check and a check-and-update button.
 - The Conversion tab has its own icon.
 - The Dock icon shows while the main window or Settings is open.
 

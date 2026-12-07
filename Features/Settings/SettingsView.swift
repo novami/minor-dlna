@@ -23,6 +23,7 @@ struct SettingsView: View {
 				Tab("Převod", systemImage: "film.stack") { TranscodeTab() }
 				Tab("Zařízení", systemImage: "tv") { DevicesTab() }
 				Tab("Úložiště", systemImage: "internaldrive") { StorageTab() }
+				Tab("Aktualizace", systemImage: "arrow.triangle.2.circlepath") { UpdatesTab() }
 			}
 		}
 		.frame(width: 620, height: 480)
@@ -50,6 +51,16 @@ private struct GeneralTab: View {
 			Section("Aplikace") {
 				Toggle("Spouštět při přihlášení", isOn: $model.launchAtLogin)
 			}
+		}
+		.formStyle(.grouped)
+	}
+}
+
+private struct UpdatesTab: View {
+	@Environment(AppModel.self) private var model
+
+	var body: some View {
+		Form {
 			UpdatesSection(updater: model.updater, labels: .init(
 				title: "Aktualizace",
 				automatic: "Automatické aktualizace",
