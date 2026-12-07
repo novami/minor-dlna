@@ -1,8 +1,10 @@
 import MinorUpdater
 import SwiftUI
 
-struct SettingsView: View {
+/// One tab of the settings window: the error banner above the content.
+struct SettingsPage<Content: View>: View {
 	@Environment(AppModel.self) private var model
+	@ViewBuilder let content: () -> Content
 
 	var body: some View {
 		VStack(spacing: 0) {
@@ -16,33 +18,27 @@ struct SettingsView: View {
 				.padding(10)
 				.background(.orange.opacity(0.12))
 			}
-			TabView {
-				Tab("Obecné", systemImage: "gearshape") { GeneralTab() }
-				Tab("Knihovny", systemImage: "books.vertical") { LibrariesTab() }
-				Tab("Metadata", systemImage: "film") { MetadataTab() }
-				Tab("Převod", systemImage: "film.stack") { TranscodeTab() }
-				Tab("Zařízení", systemImage: "tv") { DevicesTab() }
-				Tab("Úložiště", systemImage: "internaldrive") { StorageTab() }
-				Tab("Aktualizace", systemImage: "arrow.triangle.2.circlepath") { UpdatesTab() }
-			}
+			content()
 		}
 		.frame(width: 620, height: 480)
 		.task { await model.watchStatus() }
 	}
 }
 
-private struct GeneralTab: View {
+struct GeneralTab: View {
 	@Environment(AppModel.self) private var model
 
 	var body: some View {
 		@Bindable var model = model
 		Form {
 			Section("Server") {
-				TextField("Název na televizi", text: $model.settings.name)
-				TextField("Port", value: Binding(
-					get: { model.settings.port },
-					set: { if Settings.portRange.contains($0) { model.settings.port = $0 } }
-				), format: .number.grouping(.never))
+				EditRow(title: "Název na televizi", value: model.settings.name) { model.settings.name = $0.trimmingCharacters(in: .whitespaces) }
+				EditRow(
+					title: "Port", value: String(model.settings.port),
+					hint: "Číslo od \(Settings.portRange.lowerBound) do \(Settings.portRange.upperBound).",
+					isValid: { Int($0).map(Settings.portRange.contains) ?? false },
+					save: { if let port = Int($0) { model.settings.port = port } }
+				)
 			}
 			Section("Přehrávání na TV") {
 				Toggle("Po dohrání dílu spustit další", isOn: $model.settings.autoNextEpisode)
@@ -56,7 +52,7 @@ private struct GeneralTab: View {
 	}
 }
 
-private struct UpdatesTab: View {
+struct UpdatesTab: View {
 	@Environment(AppModel.self) private var model
 
 	var body: some View {
@@ -79,7 +75,7 @@ private struct UpdatesTab: View {
 	}
 }
 
-private struct LibrariesTab: View {
+struct LibrariesTab: View {
 	@Environment(AppModel.self) private var model
 	@State private var importing = false
 	/// Library the picked folders go to; nil creates a new one.
@@ -94,7 +90,7 @@ private struct LibrariesTab: View {
 			}
 			ForEach($model.settings.libraries) { $lib in
 				Section {
-					TextField("Název", text: $lib.name)
+					EditRow(title: "Název", value: lib.name) { lib.name = $0.trimmingCharacters(in: .whitespaces) }
 					ForEach(lib.paths, id: \.self) { path in
 						HStack {
 							Image(systemName: "folder")
@@ -135,7 +131,7 @@ private struct LibrariesTab: View {
 	}
 }
 
-private struct TranscodeTab: View {
+struct TranscodeTab: View {
 	@Environment(AppModel.self) private var model
 
 	var body: some View {
@@ -169,7 +165,7 @@ private struct TranscodeTab: View {
 	}
 }
 
-private struct DevicesTab: View {
+struct DevicesTab: View {
 	@Environment(AppModel.self) private var model
 
 	var body: some View {
@@ -196,7 +192,7 @@ private struct DevicesTab: View {
 	}
 }
 
-private struct StorageTab: View {
+struct StorageTab: View {
 	@Environment(AppModel.self) private var model
 	@State private var clearing = false
 
@@ -234,32 +230,21 @@ private struct StorageTab: View {
 	}
 }
 
-private struct WebSection: View {
+struct WebSection: View {
 	@Environment(AppModel.self) private var model
-	@State private var password = ""
-	@State private var saving = false
-	@State private var saved = false
-
 	var body: some View {
 		@Bindable var model = model
 		Section {
 			Toggle("Povolit přístup z jiných zařízení", isOn: $model.settings.remote.enabled)
-			HStack {
-				SecureField(model.settings.remote.passwordHash.isEmpty ? "PIN nebo heslo (aspoň \(WebPassword.minLength) znaků)" : "Nový PIN nebo heslo",
-				            text: $password)
-					.onChange(of: password) { saved = false }
-				Button(model.settings.remote.passwordHash.isEmpty ? "Nastavit PIN" : "Změnit PIN") {
-					saving = true
-					Task {
-						await model.setPassword(password)
-						password = ""
-						saving = false
-						saved = true
-					}
-				}
-				.disabled(saving || password.count < WebPassword.minLength)
-			}
-			if saved { Text("PIN uložen do Klíčenky, přihlášená zařízení byla odhlášena.").foregroundStyle(.secondary) }
+			EditRow(
+				title: "PIN nebo heslo",
+				value: model.settings.remote.passwordHash.isEmpty ? "Nenastaveno" : "Nastaveno",
+				placeholder: "Aspoň \(WebPassword.minLength) znaků",
+				secure: true,
+				hint: "Uloží se do Klíčenky, přihlášená zařízení se odhlásí.",
+				isValid: { $0.count >= WebPassword.minLength },
+				save: { await model.setPassword($0) }
+			)
 			if model.settings.remote.enabled, model.settings.remote.passwordHash.isEmpty {
 				Text("Bez PINu nebo hesla zůstane přístup vypnutý.").foregroundStyle(.orange)
 			}

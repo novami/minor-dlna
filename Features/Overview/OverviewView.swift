@@ -2,7 +2,6 @@ import SwiftUI
 
 struct OverviewView: View {
 	@Environment(AppModel.self) private var model
-	@Environment(\.openSettings) private var openSettings
 
 	var body: some View {
 		Form {
@@ -19,7 +18,7 @@ struct OverviewView: View {
 					}
 				}
 			}
-			LibrariesSection(status: model.status) { NSApp.activate(); openSettings() }
+			LibrariesSection(status: model.status) { SettingsWindow.shared.show(model: model) }
 			TranscodesSection(sessions: model.status?.transcodes ?? [])
 			Section("Zařízení") {
 				let clients = (model.status?.clients ?? []).filter { $0.lastSeen != .distantPast }
