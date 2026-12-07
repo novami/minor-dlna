@@ -20,9 +20,10 @@ struct SettingsView: View {
 				Tab("Obecné", systemImage: "gearshape") { GeneralTab() }
 				Tab("Knihovny", systemImage: "books.vertical") { LibrariesTab() }
 				Tab("Metadata", systemImage: "film") { MetadataTab() }
-				Tab("Převod", systemImage: "arrow.triangle.2.circlepath") { TranscodeTab() }
+				Tab("Převod", systemImage: "film.stack") { TranscodeTab() }
 				Tab("Zařízení", systemImage: "tv") { DevicesTab() }
 				Tab("Úložiště", systemImage: "internaldrive") { StorageTab() }
+				Tab("Aktualizace", systemImage: "arrow.triangle.2.circlepath") { UpdatesTab() }
 			}
 		}
 		.frame(width: 620, height: 480)
@@ -50,18 +51,26 @@ private struct GeneralTab: View {
 			Section("Aplikace") {
 				Toggle("Spouštět při přihlášení", isOn: $model.launchAtLogin)
 			}
-			Section {
-				Toggle("Automaticky kontrolovat aktualizace", isOn: Bindable(model.updater).automaticChecks)
-					.disabled(!model.updater.isAvailable)
-				Toggle("Aktualizace instalovat automaticky (aplikace se restartuje)", isOn: Bindable(model.updater).automaticInstall)
-					.disabled(!model.updater.isAvailable || !model.updater.automaticChecks)
-				LabeledContent("Aktuální verze", value: AppModel.version)
-				UpdateRow(updater: model.updater)
-			} header: {
-				Text("Aktualizace")
-			} footer: {
-				Text("Instalují se jen verze z GitHub Releases podepsané stejným vývojářem.")
-			}
+		}
+		.formStyle(.grouped)
+	}
+}
+
+private struct UpdatesTab: View {
+	@Environment(AppModel.self) private var model
+
+	var body: some View {
+		Form {
+			UpdatesSection(updater: model.updater, labels: .init(
+				title: "Aktualizace",
+				automatic: "Automatické aktualizace",
+				currentVersion: "Aktuální verze",
+				lastCheck: "Poslední kontrola",
+				never: "Dosud nikdy",
+				checkNow: "Zkontrolovat a případně aktualizovat nyní",
+				postponed: "Aktualizace se nainstaluje, jakmile aplikace nebude streamovat.",
+				reason: { $0 == "Updates are disabled for unsigned builds" ? "Aktualizace jsou u nepodepsaných sestavení vypnuté." : $0 }
+			))
 		}
 		.formStyle(.grouped)
 	}
@@ -260,31 +269,6 @@ private struct WebSection: View {
 			Text("Webové rozhraní")
 		} footer: {
 			Text("Na tomto Macu se otevře bez hesla přes menu v liště. Jiná zařízení v místní síti se přihlásí PINem nebo heslem, které je uložené v Klíčence. Výchozí stav je vypnuto.")
-		}
-	}
-}
-
-struct UpdateRow: View {
-	let updater: Updater
-
-	var body: some View {
-		HStack {
-			switch updater.state {
-			case let .unavailable(reason): Text(reason).foregroundStyle(.secondary)
-			case .idle: Text("Dosud nezkontrolováno").foregroundStyle(.secondary)
-			case .checking: ProgressView().controlSize(.small); Text("Hledá se aktualizace…")
-			case .upToDate: Text("Máte nejnovější verzi.").foregroundStyle(.secondary)
-			case let .available(version, _): Text("Dostupná verze: \(version)")
-			case .downloading: ProgressView().controlSize(.small); Text("Stahuje se…")
-			case let .failed(message): Text(message).foregroundStyle(.orange)
-			}
-			Spacer()
-			if case .available = updater.state {
-				Button("Nainstalovat a restartovat") { Task { await updater.installUpdate() } }
-			} else {
-				Button("Zkontrolovat") { Task { await updater.checkForUpdates() } }
-					.disabled(!updater.isAvailable || updater.state == .checking)
-			}
 		}
 	}
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3
+
+- The Updates tab in Settings is the same in every Minor app: one automatic updates switch, current version, last check and a check-and-update button.
+- The Conversion tab has its own icon.
+- The Dock icon shows while the main window or Settings is open.
+
 ## 1.1.2
 
 - Updates are installed automatically (the app restarts). It waits while something is being streamed, and the option can be turned off in Settings.
