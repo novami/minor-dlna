@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4
+
+- Update downloads show their progress.
+- Settings tabs have no hover effect and rows are edited in a sheet.
+
 ## 1.1.3
 
 - The Updates tab in Settings is the same in every Minor app: one automatic updates switch, current version, last check and a check-and-update button.
