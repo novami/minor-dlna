@@ -62,6 +62,7 @@ struct UpdatesTab: View {
 				automatic: "Automatické aktualizace",
 				currentVersion: "Aktuální verze",
 				lastCheck: "Poslední kontrola",
+				checkFailed: "Poslední kontrola se nezdařila.",
 				never: "Dosud nikdy",
 				checkNow: "Zkontrolovat a případně aktualizovat nyní",
 				postponed: "Aktualizace se nainstaluje, jakmile aplikace nebude streamovat.",
