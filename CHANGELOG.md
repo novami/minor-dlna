@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5
+
+- Fixed: an app that macOS runs from a temporary read-only copy (the quarantine mark was not removed) can now update. Settings › Updates offers to remove the quarantine mark and restart.
+
 ## 1.1.4
 
 - Update downloads show their progress.
