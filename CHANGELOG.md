@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Settings › Updates: the last check time is also updated when the check fails, and the reason is shown in red.
+
 ## 1.1.5
 
 - Fixed: an app that macOS runs from a temporary read-only copy (the quarantine mark was not removed) can now update. Settings › Updates offers to remove the quarantine mark and restart.
