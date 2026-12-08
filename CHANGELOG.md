@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.6
 
 - Settings › Updates: the last check time is also updated when the check fails, and the reason is shown in red.
 
