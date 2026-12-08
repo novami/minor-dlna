@@ -68,6 +68,8 @@ struct UpdatesTab: View {
 				downloading: "Stahuji aktualizaci…",
 				installing: "Staženo. Instaluji a restartuji aplikaci…",
 				restartNeeded: "Aktualizace je nainstalovaná. Ukonči aplikaci, znovu se otevře sama.",
+				translocated: "Aplikace běží z dočasné kopie jen pro čtení a nemůže se sama aktualizovat. Pomůže odstranění karanténní značky aplikace.",
+				removeQuarantine: "Odstranit karanténu a restartovat",
 				reason: { $0 == "Updates are disabled for unsigned builds" ? "Aktualizace jsou u nepodepsaných sestavení vypnuté." : $0 }
 			))
 		}
