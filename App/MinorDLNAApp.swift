@@ -9,6 +9,8 @@ struct MinorDLNAApp: App {
 	init() {
 		let model = AppModel()
 		_model = State(initialValue: model)
+		// Not from the window: the app is a menu bar agent and the window may never open.
+		model.updater.startAutomaticChecks()
 		#if DEBUG
 		DebugTools.model = model
 		#endif
@@ -20,7 +22,6 @@ struct MinorDLNAApp: App {
 		}
 		Window("MinorDLNA", id: "main") {
 			MainView().environment(model)
-				.task { model.updater.startAutomaticChecks() }
 		}
 		.defaultSize(width: 860, height: 640)
 		.commands {
