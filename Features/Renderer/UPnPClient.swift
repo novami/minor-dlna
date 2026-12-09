@@ -42,6 +42,17 @@ nonisolated enum UPnPClient {
 	private static let session = NoRedirects.session()
 	static let maxReply = 1 << 20
 
+	/// The reply of a device, read at most maxReply bytes: a device must not be able to fill memory.
+	private static func fetch(_ req: URLRequest) async throws -> (Data, URLResponse) {
+		let (bytes, res) = try await session.bytes(for: req)
+		var data = Data()
+		for try await b in bytes {
+			data.append(b)
+			if data.count > maxReply { throw TVError("Televize poslala příliš dlouhou odpověď.") }
+		}
+		return (data, res)
+	}
+
 	/// A device is only talked to over HTTP at a local address.
 	static func isDevice(_ url: URL) -> Bool {
 		guard url.scheme == "http", let host = url.host(), !host.isEmpty else { return false }
@@ -51,7 +62,7 @@ nonisolated enum UPnPClient {
 
 	static func describe(_ location: String) async throws -> Renderer {
 		guard let url = URL(string: location), isDevice(url) else { throw TVError("Neplatná adresa televize.") }
-		let (data, res) = try await session.data(for: URLRequest(url: url, timeoutInterval: 5))
+		let (data, res) = try await fetch(URLRequest(url: url, timeoutInterval: 5))
 		guard (res as? HTTPURLResponse)?.statusCode == 200, data.count <= maxReply else { throw TVError("Televize nevrátila popis zařízení.") }
 		guard let r = parseDescription(data, location: url) else { throw TVError("Zařízení není přehrávač s AVTransport.") }
 		return r
@@ -93,7 +104,7 @@ nonisolated enum UPnPClient {
 		req.httpBody = Data(b.utf8)
 		req.setValue(#"text/xml; charset="utf-8""#, forHTTPHeaderField: "Content-Type")
 		req.setValue(#""\#(service)#\#(action)""#, forHTTPHeaderField: "SOAPAction")
-		let (data, res) = try await session.data(for: req)
+		let (data, res) = try await fetch(req)
 		let status = (res as? HTTPURLResponse)?.statusCode ?? 0
 		let (out, fault) = parseResponse(data)
 		if let fault { throw fault }
