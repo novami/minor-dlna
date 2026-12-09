@@ -4,7 +4,15 @@ import SwiftUI
 @main
 struct MinorDLNAApp: App {
 	@NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-	@State private var model = AppModel()
+	@State private var model: AppModel
+
+	init() {
+		let model = AppModel()
+		_model = State(initialValue: model)
+		#if DEBUG
+		DebugTools.model = model
+		#endif
+	}
 
 	var body: some Scene {
 		MenuBarExtra("MinorDLNA", systemImage: "play.tv") {
@@ -12,12 +20,7 @@ struct MinorDLNAApp: App {
 		}
 		Window("MinorDLNA", id: "main") {
 			MainView().environment(model)
-				.task {
-					model.updater.startAutomaticChecks()
-					#if DEBUG
-					DebugTools.runIfRequested(model)
-					#endif
-				}
+				.task { model.updater.startAutomaticChecks() }
 		}
 		.defaultSize(width: 860, height: 640)
 		.commands {
