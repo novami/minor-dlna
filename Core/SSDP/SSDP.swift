@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Synchronization
 
 /// Announces the device on the LAN (NOTIFY) and answers M-SEARCH.
 nonisolated final class SSDPService: BackgroundService {
@@ -10,6 +11,7 @@ nonisolated final class SSDPService: BackgroundService {
 	let port: Int
 	let serverHeader: String
 	let services: [String]
+	private let searches = Mutex(SearchLimiter())
 
 	init(uuid: String, port: Int, serverHeader: String, services: [String]) {
 		self.uuid = uuid
@@ -113,7 +115,8 @@ nonisolated final class SSDPService: BackgroundService {
 		guard let req = Self.parseSearch(text), let addr = LANInterface.parse(remote.ip),
 		      let ifc = LANInterface.all().first(where: { $0.contains(addr) }) else { return }
 		let found = matches(searchTarget: req.st)
-		guard !found.isEmpty else { return }
+		guard !found.isEmpty, searches.withLock({ $0.admit(remote.ip) }) else { return }
+		defer { searches.withLock { $0.finish() } }
 		let replies = found.map { t in
 			Self.searchReply(target: t, location: location(ifc), server: serverHeader)
 		}
@@ -139,6 +142,29 @@ nonisolated final class SSDPService: BackgroundService {
 		guard h["MAN"]?.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) == "ssdp:discover", let st = h["ST"] else { return nil }
 		return (st, Int(h["MX"] ?? "") ?? 1)
 	}
+}
+
+/// Bounds the answers to M-SEARCH: a flood, or a spoofed source, must not turn the server into a reflector.
+nonisolated struct SearchLimiter {
+	static let maxPending = 16
+	static let perAddress = 12
+	static let window: TimeInterval = 10
+	private var pending = 0
+	private var recent: [String: (count: Int, since: Date)] = [:]
+
+	mutating func admit(_ ip: String, now: Date = Date()) -> Bool {
+		guard pending < Self.maxPending else { return false }
+		var r = recent[ip] ?? (0, now)
+		if now.timeIntervalSince(r.since) > Self.window { r = (0, now) }
+		guard r.count < Self.perAddress else { return false }
+		r.count += 1
+		recent[ip] = r
+		if recent.count > 256 { recent = recent.filter { now.timeIntervalSince($0.value.since) <= Self.window } }
+		pending += 1
+		return true
+	}
+
+	mutating func finish() { pending -= 1 }
 }
 
 // DateFormatter is thread-safe since macOS 10.9.

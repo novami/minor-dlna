@@ -25,6 +25,12 @@ nonisolated extension Optional: SQLBindable where Wrapped: SQLBindable {
 	}
 }
 
+/// SQL fold(text): lower case without diacritics, the form searched titles are stored in.
+nonisolated private func foldFunction(_ ctx: OpaquePointer?, _ argc: Int32, _ argv: UnsafeMutablePointer<OpaquePointer?>?) {
+	guard let argv, let value = argv[0], let text = sqlite3_value_text(value) else { return sqlite3_result_null(ctx) }
+	sqlite3_result_text(ctx, LibraryCatalog.fold(String(cString: text)), -1, transient)
+}
+
 /// Column access of the current result row.
 nonisolated struct Row {
 	fileprivate let stmt: OpaquePointer
@@ -52,6 +58,7 @@ nonisolated final class Database: @unchecked Sendable {
 			throw SQLiteError(code: rc, message: msg)
 		}
 		sqlite3_busy_timeout(db, 5000)
+		sqlite3_create_function_v2(db, "fold", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, nil, foldFunction, nil, nil, nil)
 		try execute("PRAGMA foreign_keys = ON")
 	}
 

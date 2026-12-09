@@ -172,6 +172,8 @@ final class LibraryTests: XCTestCase {
 		try Data([0]).write(to: real.appending(path: "Druhý.mkv"))
 		scanner.scanAll(force: false)
 		XCTAssertEqual(cat.search("Druhý").count, 1)
+		XCTAssertEqual(cat.search("druhy").count, 1) // case and diacritics do not matter
+		XCTAssertTrue(cat.search("druhy neexistuje").isEmpty)
 	}
 }
 

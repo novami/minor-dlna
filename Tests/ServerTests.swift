@@ -161,4 +161,13 @@ final class ServerTests: XCTestCase {
 		let found = try XCTUnwrap(Discovery.location(reply))
 		XCTAssertEqual(found, "http://10.0.0.2:8200/description.xml")
 	}
+
+	func testSearchLimiterBoundsAnswers() {
+		var l = SearchLimiter()
+		let t = Date()
+		for _ in 0..<SearchLimiter.perAddress { XCTAssertTrue(l.admit("10.0.0.2", now: t)) }
+		XCTAssertFalse(l.admit("10.0.0.2", now: t))
+		XCTAssertTrue(l.admit("10.0.0.3", now: t))
+		XCTAssertTrue(l.admit("10.0.0.2", now: t.addingTimeInterval(SearchLimiter.window + 1)))
+	}
 }
