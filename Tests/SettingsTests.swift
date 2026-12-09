@@ -20,6 +20,12 @@ final class SettingsTests: XCTestCase {
 		XCTAssertTrue(!s.autoNextEpisode)
 	}
 
+	func testOutOfRangeValuesFallBack() throws {
+		let s = try JSONDecoder().decode(Settings.self, from: Data(#"{"port":0,"transcode":{"maxSessions":500}}"#.utf8))
+		XCTAssertEqual(s.port, 8200)
+		XCTAssertEqual(s.transcode.maxSessions, TranscodeSettings.sessionRange.upperBound)
+	}
+
 	func testMissingFileGivesDefaults() throws {
 		let s = try SettingsStore.load(from: URL(filePath: "/nonexistent/settings.json"))
 		XCTAssertTrue(s.port == 8200)

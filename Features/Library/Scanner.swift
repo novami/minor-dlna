@@ -392,7 +392,19 @@ nonisolated final class LibraryScanner: BackgroundService {
 				try db.run("DELETE FROM dir WHERE id = ?", id)
 			}
 			try pruneEntities()
+			try prunePlayState(lib, missingRoots: missingRoots)
 			return st
+		}
+	}
+
+	/// Progress of files that left a reachable folder a while ago. Newer rows may belong to a file that is being moved or replaced.
+	private func prunePlayState(_ lib: IndexedLibrary, missingRoots: Set<String>) throws {
+		let cutoff = Int64(Date().timeIntervalSince1970) - 30 * 86400
+		for root in lib.paths where !missingRoots.contains(root) {
+			let prefix = root + "/"
+			try store.writer.run("""
+				DELETE FROM play_state WHERE updated_at < ? AND substr(path, 1, ?) = ? AND path NOT IN (SELECT path FROM item)
+				""", cutoff, prefix.unicodeScalars.count, prefix)
 		}
 	}
 

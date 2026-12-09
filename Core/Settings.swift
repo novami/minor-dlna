@@ -54,7 +54,8 @@ nonisolated struct Settings: Codable, Equatable, Sendable {
 		let d = Settings()
 		name = try c.decodeIfPresent(String.self, forKey: .name) ?? d.name
 		uuid = try c.decodeIfPresent(UUID.self, forKey: .uuid) ?? d.uuid
-		port = try c.decodeIfPresent(Int.self, forKey: .port) ?? d.port
+		// A hand-edited file may hold a port the server cannot or should not use.
+		port = (try c.decodeIfPresent(Int.self, forKey: .port)).flatMap { Self.portRange.contains($0) ? $0 : nil } ?? d.port
 		libraries = try c.decodeIfPresent([Library].self, forKey: .libraries) ?? d.libraries
 		metadata = try c.decodeIfPresent(Bool.self, forKey: .metadata) ?? d.metadata
 		transcode = try c.decodeIfPresent(TranscodeSettings.self, forKey: .transcode) ?? d.transcode
@@ -84,7 +85,8 @@ nonisolated struct TranscodeSettings: Codable, Equatable, Sendable {
 	init(from decoder: Decoder) throws {
 		let c = try decoder.container(keyedBy: CodingKeys.self)
 		let d = TranscodeSettings()
-		maxSessions = max(try c.decodeIfPresent(Int.self, forKey: .maxSessions) ?? d.maxSessions, 1)
+		let sessions = try c.decodeIfPresent(Int.self, forKey: .maxSessions) ?? d.maxSessions
+		maxSessions = min(max(sessions, Self.sessionRange.lowerBound), Self.sessionRange.upperBound)
 		dts = try c.decodeIfPresent(Bool.self, forKey: .dts) ?? d.dts
 		clients = try c.decodeIfPresent([String: String].self, forKey: .clients) ?? d.clients
 	}

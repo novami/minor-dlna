@@ -260,6 +260,7 @@ struct WebSection: View {
 			Text("Webové rozhraní")
 		} footer: {
 			Text("Na tomto Macu se otevře bez hesla přes menu v liště. Jiná zařízení v místní síti se přihlásí PINem nebo heslem, které je uložené v Klíčence. Výchozí stav je vypnuto.")
+			Text("Heslo chrání jen web. Televize a přehrávače DLNA se k souborům dostanou bez hesla.")
 		}
 	}
 }

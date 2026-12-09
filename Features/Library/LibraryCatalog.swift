@@ -103,18 +103,21 @@ nonisolated struct LibraryCatalog: Sendable {
 	func search(_ q: String, limit: Int = 100) -> [CatalogObject] {
 		let words = Self.fold(q).split(separator: " ").map(String.init)
 		guard !words.isEmpty else { return [] }
-		let hit = { (s: String) in let f = Self.fold(s); return words.allSatisfy { f.contains($0) } }
+		// Every word must occur in the folded text kept in the index (see the search columns) and instr has no wildcards.
+		let terms = words.prefix(8)
+		let args: [any SQLBindable] = terms.map { $0 }
+		let contains = { (haystack: String) in terms.map { _ in "instr(\(haystack), ?) > 0" }.joined(separator: " AND ") }
 		do {
 			let shows = try db.query("""
 				SELECT s.id, COALESCE(ms.title, s.name), COUNT(i.id), ms.id, ms.poster, ms.overview, ms.genres, s.name
-				FROM show s JOIN item i ON i.show_id = s.id \(Self.showMeta) GROUP BY s.id ORDER BY COALESCE(ms.sort_title, s.sort_name)
-				""") { r in hit(r.text(1) + " " + r.text(7)) ? showContainer(r, parent: "Cshows/shows") : nil }.compactMap { $0 }
+				FROM show s JOIN item i ON i.show_id = s.id \(Self.showMeta)
+				WHERE \(contains("s.search || ' ' || IFNULL(ms.search, '')")) GROUP BY s.id ORDER BY COALESCE(ms.sort_title, s.sort_name)
+				""", args) { r in showContainer(r, parent: "Cshows/shows") }
 			let ids = try db.query("""
-				SELECT i.id, i.title, IFNULL(i.episode_title, ''), IFNULL(m.title, ''), IFNULL(i.artist, '')
-				FROM item i LEFT JOIN show s ON s.id = i.show_id \(Self.movieMeta)
-				WHERE i.category != 'photos' ORDER BY \(Self.titleOrder)
-				""") { r in hit([1, 2, 3, 4].map { r.text($0) }.joined(separator: " ")) ? r.int64(0) : nil }.compactMap { $0 }
-			let found = ids.isEmpty ? [] : try items("", .recent, "i.id IN (\(ids.prefix(limit).map(String.init).joined(separator: ",")))",
+				SELECT i.id FROM item i LEFT JOIN show s ON s.id = i.show_id \(Self.movieMeta)
+				WHERE i.category != 'photos' AND \(contains("i.search || ' ' || IFNULL(m.search, '')")) ORDER BY \(Self.titleOrder) LIMIT ?
+				""", args + [limit]) { $0.int64(0) }
+			let found = ids.isEmpty ? [] : try items("", .recent, "i.id IN (\(ids.map(String.init).joined(separator: ",")))",
 			                                         Self.titleOrder, 0, limit, [])
 			return Array((shows + found).prefix(limit))
 		} catch {

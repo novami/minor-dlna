@@ -136,6 +136,33 @@ nonisolated final class Store: Sendable {
 			seen_at  INTEGER NOT NULL
 		);
 		""",
+		// Folded text of titles, so a search runs in SQL instead of loading the whole index, and triggers keep it current.
+		"""
+		ALTER TABLE item ADD COLUMN search TEXT NOT NULL DEFAULT '';
+		ALTER TABLE show ADD COLUMN search TEXT NOT NULL DEFAULT '';
+		ALTER TABLE title_match ADD COLUMN search TEXT NOT NULL DEFAULT '';
+		UPDATE item SET search = fold(title || ' ' || IFNULL(episode_title, '') || ' ' || IFNULL(artist, ''));
+		UPDATE show SET search = fold(name);
+		UPDATE title_match SET search = fold(IFNULL(title, ''));
+		CREATE TRIGGER item_search_new AFTER INSERT ON item BEGIN
+			UPDATE item SET search = fold(new.title || ' ' || IFNULL(new.episode_title, '') || ' ' || IFNULL(new.artist, '')) WHERE id = new.id;
+		END;
+		CREATE TRIGGER item_search_set AFTER UPDATE OF title, episode_title, artist ON item BEGIN
+			UPDATE item SET search = fold(new.title || ' ' || IFNULL(new.episode_title, '') || ' ' || IFNULL(new.artist, '')) WHERE id = new.id;
+		END;
+		CREATE TRIGGER show_search_new AFTER INSERT ON show BEGIN
+			UPDATE show SET search = fold(new.name) WHERE id = new.id;
+		END;
+		CREATE TRIGGER show_search_set AFTER UPDATE OF name ON show BEGIN
+			UPDATE show SET search = fold(new.name) WHERE id = new.id;
+		END;
+		CREATE TRIGGER match_search_new AFTER INSERT ON title_match BEGIN
+			UPDATE title_match SET search = fold(IFNULL(new.title, '')) WHERE id = new.id;
+		END;
+		CREATE TRIGGER match_search_set AFTER UPDATE OF title ON title_match BEGIN
+			UPDATE title_match SET search = fold(IFNULL(new.title, '')) WHERE id = new.id;
+		END;
+		""",
 	]
 
 	static func migrate(_ db: Database) throws {

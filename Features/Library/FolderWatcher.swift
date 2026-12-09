@@ -28,6 +28,7 @@ nonisolated final class FolderWatcher: @unchecked Sendable {
 		guard let stream else { return }
 		FSEventStreamStop(stream)
 		FSEventStreamInvalidate(stream)
+		queue.sync {} // a callback in flight must finish before self goes away
 		FSEventStreamRelease(stream)
 	}
 
