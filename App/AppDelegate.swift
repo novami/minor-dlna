@@ -5,6 +5,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	func applicationDidFinishLaunching(_ notification: Notification) {
 		let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 		AppLog.app.info("Launched \(version, privacy: .public)")
+		#if DEBUG
+		DebugTools.runIfRequested()
+		#endif
 		let center = NotificationCenter.default
 		center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { _ in
 			MainActor.assumeIsolated { Self.updateDockPresence() }
