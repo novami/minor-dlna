@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.7
+
+- Fixed: the automatic update check starts with the app, not only after the main window opens. It runs every hour.
+- Settings are validated, SSDP answers and replies of devices are size-limited, searching runs in SQL and old play state is pruned.
+
 ## 1.1.6
 
 - Settings › Updates: the last check time is also updated when the check fails, and the reason is shown in red.
