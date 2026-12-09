@@ -12,7 +12,12 @@ struct MinorDLNAApp: App {
 		}
 		Window("MinorDLNA", id: "main") {
 			MainView().environment(model)
-				.task { model.updater.startAutomaticChecks() }
+				.task {
+					model.updater.startAutomaticChecks()
+					#if DEBUG
+					DebugTools.runIfRequested(model)
+					#endif
+				}
 		}
 		.defaultSize(width: 860, height: 640)
 		.commands {
