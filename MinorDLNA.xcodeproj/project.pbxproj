@@ -378,7 +378,7 @@
 			repositoryURL = "https://github.com/novami/minor-swift-core.git";
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.1.12;
+				minimumVersion = 0.1.15;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
