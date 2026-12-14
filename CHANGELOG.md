@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- After a restart for an update the app says that it was updated, and a failed automatic update is reported once.
+
 ## 1.1.7
 
 - Fixed: the automatic update check starts with the app, not only after the main window opens. It runs every hour.

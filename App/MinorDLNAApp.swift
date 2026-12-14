@@ -1,4 +1,5 @@
 import AppKit
+import MinorUpdater
 import SwiftUI
 
 @main
@@ -10,6 +11,17 @@ struct MinorDLNAApp: App {
 		let model = AppModel()
 		_model = State(initialValue: model)
 		// Not from the window: the app is a menu bar agent and the window may never open.
+		model.updater.presentNotices(labels: UpdateNoticeLabels(
+			installedTitle: "Aplikace byla aktualizována",
+			installedText: { "MinorDLNA se aktualizovala z verze \($0) na \($1) a znovu se spustila." },
+			failedTitle: "Aktualizace se nezdařila",
+			failedText: { version, reason in
+				reason.map { "Verzi \(version) se nepodařilo nainstalovat. \($0)" }
+					?? "Aplikace se znovu spustila, ale verze \(version) se nenainstalovala."
+			},
+			whatsNew: "Co je nového",
+			releasePage: "Otevřít stránku vydání"
+		))
 		model.updater.startAutomaticChecks()
 		#if DEBUG
 		DebugTools.model = model
