@@ -23,3 +23,20 @@ jobs:
       cache-path: build/ffmpeg/out
       cache-key-files: Scripts/build-ffmpeg.sh
     secrets: inherit
+
+  # The LGPL asks for the source of the bundled ffmpeg to be offered next to the binary.
+  ffmpeg-source:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Attach the ffmpeg source to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          eval "$(grep -E '^(VERSION|SHA256)=' Scripts/build-ffmpeg.sh)"
+          curl -fsSL -o "ffmpeg-$VERSION.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz"
+          echo "$SHA256  ffmpeg-$VERSION.tar.xz" | sha256sum -c -
+          gh release upload "$GITHUB_REF_NAME" "ffmpeg-$VERSION.tar.xz" --clobber

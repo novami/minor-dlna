@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The app ships a third-party license file, linked from the About window, and each release has the FFmpeg source archive attached.
 - About window: the version is shown once, with a description, project links, the author and the used sources. It opens from the menu bar menu too.
 - Fixed: launch arguments are no longer treated as files to open, which raised an alert that the file cannot be opened.
 - After a restart for an update the app says that it was updated, and a failed automatic update is reported once.
