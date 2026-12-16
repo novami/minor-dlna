@@ -17,7 +17,7 @@ jobs:
     permissions:
       contents: write
       checks: read
-    uses: novami/minor-swift-core/.github/workflows/app-release.yml@6a65929d56c4d8eaf04b261a917bef139d4e1fee # main, after 0.1.9
+    uses: novami/minor-swift-core/.github/workflows/app-release.yml@03777bbcd2cc770f80be56fc3bc4126769883253 # main, after 0.1.19
     with:
       scheme: MinorDLNA
       cache-path: build/ffmpeg/out
