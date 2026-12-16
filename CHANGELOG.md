@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: launch arguments are no longer treated as files to open, which raised an alert that the file cannot be opened.
 - After a restart for an update the app says that it was updated, and a failed automatic update is reported once.
 
 ## 1.1.7
