@@ -39,6 +39,9 @@ struct MinorDLNAApp: App {
 		}
 		.defaultSize(width: 860, height: 640)
 		.commands {
+			CommandGroup(replacing: .appInfo) {
+				Button("O aplikaci MinorDLNA") { AboutPanel.show() }
+			}
 			CommandGroup(replacing: .appSettings) {
 				Button("Nastavení…") { SettingsWindow.shared.show(model: model) }
 					.keyboardShortcut(",")
@@ -77,6 +80,7 @@ private struct MenuContent: View {
 		}
 		.keyboardShortcut(",")
 		Toggle("Spouštět při přihlášení", isOn: $model.launchAtLogin)
+		Button("O aplikaci MinorDLNA") { AboutPanel.show() }
 		Divider()
 		Button("Ukončit MinorDLNA") { NSApp.terminate(nil) }
 			.keyboardShortcut("q")

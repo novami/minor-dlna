@@ -2,7 +2,7 @@
 import AppKit
 
 /// Debug builds only, for checking the UI from a script without screen control:
-/// `--debug-open settings` opens the Settings window, `--snapshot <png>` saves the main window and every other
+/// `--debug-open settings|about` opens the window, `--snapshot <png>` saves the main window and every other
 /// visible window or sheet as `<png without .png>-2.png`, `--snapshot-delay <s>` waits (default 1.5 s),
 /// `--quit-after-debug` quits afterwards. `-AppleLanguages '(en)'` forces a language.
 enum DebugTools {
@@ -23,6 +23,7 @@ enum DebugTools {
 		Task { @MainActor in
 			try? await Task.sleep(for: .seconds(0.8))
 			if open == "settings", let model { SettingsWindow.shared.show(model: model) }
+			if open == "about" { AboutPanel.show() }
 			try? await Task.sleep(for: .seconds(value("--snapshot-delay").flatMap(Double.init) ?? 1.5))
 			if let snapshot { writeSnapshots(to: snapshot) }
 			if args.contains("--quit-after-debug") { NSApp.terminate(nil) }
@@ -31,7 +32,7 @@ enum DebugTools {
 
 	@MainActor
 	private static func writeSnapshots(to path: String) {
-		let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 100 && !($0 is NSPanel) }
+		let windows = NSApp.windows.filter { $0.isVisible && $0.contentView != nil && $0.frame.width > 100 && (!($0 is NSPanel) || value("--debug-open") == "about") }
 			.sorted { $0.isMainWindow && !$1.isMainWindow }
 		for (i, window) in windows.enumerated() {
 			let target = i == 0 ? path : path.replacingOccurrences(of: ".png", with: "-\(i + 1).png")
