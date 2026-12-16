@@ -75,6 +75,5 @@ if otool -L "$OUT/ffmpeg" | tail -n +2 | grep -v -e '^[[:space:]]*/usr/lib/' -e 
 	exit 1
 fi
 
-cp COPYING.LGPLv2.1 "$OUT/FFMPEG-LICENSE.txt"
 echo "$WANT" > "$STAMP"
 echo "ffmpeg $VERSION ready in $OUT"

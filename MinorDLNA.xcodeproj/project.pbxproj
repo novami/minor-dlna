@@ -12,7 +12,6 @@
 		AA0000000000000000000103 /* MinorUpdater in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000203 /* MinorUpdater */; };
 		AB0000000000000000000111 /* ffmpeg in Embed Helpers */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000521 /* ffmpeg */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		AB0000000000000000000112 /* ffprobe in Embed Helpers */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000522 /* ffprobe */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		AB0000000000000000000113 /* FFMPEG-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000523 /* FFMPEG-LICENSE.txt */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -54,7 +53,6 @@
 		AA0000000000000000000519 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		AB0000000000000000000521 /* ffmpeg */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; name = ffmpeg; path = build/ffmpeg/out/ffmpeg; sourceTree = SOURCE_ROOT; };
 		AB0000000000000000000522 /* ffprobe */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; name = ffprobe; path = build/ffmpeg/out/ffprobe; sourceTree = SOURCE_ROOT; };
-		AB0000000000000000000523 /* FFMPEG-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "FFMPEG-LICENSE.txt"; path = "build/ffmpeg/out/FFMPEG-LICENSE.txt"; sourceTree = SOURCE_ROOT; };
 		AB0000000000000000000524 /* build-ffmpeg.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Scripts/build-ffmpeg.sh"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -130,7 +128,6 @@
 				AB0000000000000000000524 /* build-ffmpeg.sh */,
 				AB0000000000000000000521 /* ffmpeg */,
 				AB0000000000000000000522 /* ffprobe */,
-				AB0000000000000000000523 /* FFMPEG-LICENSE.txt */,
 			);
 			name = ffmpeg;
 			sourceTree = "<group>";
@@ -235,7 +232,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AB0000000000000000000113 /* FFMPEG-LICENSE.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

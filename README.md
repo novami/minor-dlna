@@ -66,7 +66,9 @@ Details are in [SECURITY.md](SECURITY.md). The server accepts only clients from 
 
 The app: MIT.
 
-**ffmpeg:** the app bundles (`Contents/Helpers/ffmpeg`, `ffprobe`) ffmpeg 9.1 built as **LGPL v2.1+** (`--disable-gpl --disable-nonfree`, without libx264 and libx265, video is encoded with VideoToolbox) and only with the containers, codecs and filters the app uses (the list is in the script). Source of the exact version: <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz> (SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`), build steps: [Scripts/build-ffmpeg.sh](Scripts/build-ffmpeg.sh). The license text is in the app as `Contents/Resources/FFMPEG-LICENSE.txt`. ffmpeg runs as a separate process and the app does not link it.
+**ffmpeg:** the app bundles (`Contents/Helpers/ffmpeg`, `ffprobe`) ffmpeg 9.1 built as **LGPL v2.1+** (`--disable-gpl --disable-nonfree`, without libx264 and libx265, video is encoded with VideoToolbox) and only with the containers, codecs and filters the app uses (the list is in the script). Source of the exact version: <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz> (SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`), build steps: [Scripts/build-ffmpeg.sh](Scripts/build-ffmpeg.sh). The source archive is also attached to each release. ffmpeg runs as a separate process and the app does not link it.
+
+Licenses of the bundled software and of the downloaded content: [THIRD-PARTY-LICENSES.txt](App/THIRD-PARTY-LICENSES.txt), also in the app and linked from the About window.
 
 ## Contributing and releases
 
