@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - The app ships a third-party license file, linked from the About window, and each release has the FFmpeg source archive attached.
 - About window: the version is shown once, with a description, project links, the author and the used sources. It opens from the menu bar menu too.
