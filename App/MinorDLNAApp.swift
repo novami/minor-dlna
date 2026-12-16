@@ -8,6 +8,8 @@ struct MinorDLNAApp: App {
 	@State private var model: AppModel
 
 	init() {
+		// AppKit would otherwise open launch arguments as files and alert that they cannot be opened.
+		UserDefaults.standard.register(defaults: ["NSTreatUnknownArgumentsAsOpen": "NO"])
 		let model = AppModel()
 		_model = State(initialValue: model)
 		// Not from the window: the app is a menu bar agent and the window may never open.
