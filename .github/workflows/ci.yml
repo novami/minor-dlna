@@ -1,5 +1,8 @@
 name: CI
 
+# Own pull requests are only linted, their tests run locally before the push. macOS runners are scarce, so on
+# main the full suite runs only for a release commit ("release X.Y.Z"), which release.yml requires to have
+# passed. Run it by hand (workflow_dispatch) for any other commit.
 on:
   pull_request:
   push:
@@ -7,7 +10,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Every commit on main has its own group, a later merge must not replace a waiting run of a release.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -18,6 +22,7 @@ jobs:
     uses: novami/minor-swift-core/.github/workflows/lint.yml@6a65929d56c4d8eaf04b261a917bef139d4e1fee # main, after 0.1.9
 
   test:
+    if: github.event_name != 'push' || startsWith(github.event.head_commit.message, 'release ')
     uses: novami/minor-swift-core/.github/workflows/app-test.yml@f5b903c7a4a9fcb99b8f4be4f55d21252c2bd491 # main, after 0.1.17
     with:
       scheme: MinorDLNA
