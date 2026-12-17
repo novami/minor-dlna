@@ -1,8 +1,9 @@
 #include "Base.xcconfig"
 
 CODE_SIGN_STYLE = Manual
-CODE_SIGN_IDENTITY = Developer ID Application
-OTHER_CODE_SIGN_FLAGS = $(inherited) --timestamp
+// Ad hoc locally, so no build asks for the keychain. The release workflow passes the
+// Developer ID identity on its command line.
+CODE_SIGN_IDENTITY = -
 
 DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
 SWIFT_OPTIMIZATION_LEVEL = -O
