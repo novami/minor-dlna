@@ -1,0 +1,15 @@
+name: Test branch
+
+# A push to the test branch opens a pull request to main with auto-merge.
+on:
+  push:
+    branches: [test]
+
+permissions: {}
+
+jobs:
+  pull-request:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: novami/minor-swift-core/.github/workflows/test-pr.yml@8e7a87951c062e9f097aa3eac9129079bfd0d3b3 # main, after 0.2.0
