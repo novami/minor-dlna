@@ -22,8 +22,9 @@ jobs:
     uses: novami/minor-swift-core/.github/workflows/lint.yml@6a65929d56c4d8eaf04b261a917bef139d4e1fee # main, after 0.1.9
 
   test:
-    if: github.event_name != 'push' || startsWith(github.event.head_commit.message, 'release ')
-    uses: novami/minor-swift-core/.github/workflows/app-test.yml@f5b903c7a4a9fcb99b8f4be4f55d21252c2bd491 # main, after 0.1.17
+    # The test branch is skipped inside the reusable workflow, so the required check keeps its name.
+    if: github.event_name != 'push' || github.ref_name == 'test' || startsWith(github.event.head_commit.message, 'release ')
+    uses: novami/minor-swift-core/.github/workflows/app-test.yml@5a1e774aa5158efc8cf0d238b22256663843f2c3 # main, after 0.2.0
     with:
       scheme: MinorDLNA
       cache-path: build/ffmpeg/out
