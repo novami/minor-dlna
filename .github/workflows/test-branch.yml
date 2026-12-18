@@ -12,4 +12,4 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: novami/minor-swift-core/.github/workflows/test-pr.yml@8e7a87951c062e9f097aa3eac9129079bfd0d3b3 # main, after 0.2.0
+    uses: novami/minor-swift-core/.github/workflows/test-pr.yml@ab7d1c2dd829e120d3221b27a7ee8e7c83934466 # main, after 0.2.0
