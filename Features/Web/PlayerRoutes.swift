@@ -137,7 +137,7 @@ nonisolated extension WebRoutes {
 		let start = seconds(q["t"])
 		let mime = plan.video == nil ? "audio/mp4" : "video/mp4"
 		// Copied video and audio are cut into fragments by the app itself, anything else goes through ffmpeg.
-		let native = plan.video == .copy && [.copy, .aac, nil].contains(plan.audio)
+		let native = (plan.video == .copy || plan.video == nil) && [.copy, .aac, nil].contains(plan.audio)
 			? await NativeRemux.open(path: path, start: start, kind: .fragmentedMP4, audio: plan.audio) : nil
 		if native == nil, !transcoder.available { return error(.serviceUnavailable, "Převod není k dispozici.") }
 		guard let lease = await transcoder.acquire() else { return error(.serviceUnavailable, HLSSessions.errBusy) }

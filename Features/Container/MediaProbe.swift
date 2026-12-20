@@ -34,6 +34,12 @@ nonisolated enum MediaProbe {
 		if AudioFiles.sniffOgg(head) { return try OggReader(path: path) }
 		if MPEGTS.sniff(head) { return try TSReader(path: path) }
 		if LegacyContainers.sniffPS(head) { return try PSReader(path: path) }
+		// Plain audio files.
+		let f = try probe(path: path)
+		if AudioFiles.sniffFLAC(head) || f.container == "flac" { return try AudioFileReader(path: path, kind: .flac, file: f) }
+		if AudioFiles.sniffWAV(head) { return try AudioFileReader(path: path, kind: .wav, file: f) }
+		if f.container == "mp3" { return try AudioFileReader(path: path, kind: .mp3, file: f) }
+		if f.container == "aac" { return try AudioFileReader(path: path, kind: .adts, file: f) }
 		throw ContainerError.unsupported
 	}
 }

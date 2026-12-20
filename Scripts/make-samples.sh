@@ -34,6 +34,7 @@ make h264_flac.mkv -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a flac -sho
 make h264_opus.mkv -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a libopus -shortest
 make h264_vorbis.mkv -f lavfi -i "testsrc2=size=320x240:rate=25:duration=$T" -f lavfi -i "sine=frequency=440:duration=$T" -f lavfi -i "sine=frequency=660:duration=$T" -filter_complex "[1][2]amerge=inputs=2[a]" -map 0:v -map "[a]" -c:v libx264 -preset ultrafast -c:a vorbis -strict -2 -b:a 128k -shortest
 make audio.flac -f lavfi -i "$A" -c:a flac
+make audio.aac -f lavfi -i "$A" -c:a aac -f adts
 make audio.m4a -f lavfi -i "$A" -c:a alac
 make audio.opus -f lavfi -i "$A" -c:a libopus
 

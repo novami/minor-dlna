@@ -3,7 +3,7 @@ import Foundation
 /// A stream of a file whose video and audio are copied: MPEG-TS for TVs or fragmented MP4 for web players, made by
 /// the app's own readers and muxers.
 nonisolated final class NativeRemux: @unchecked Sendable {
-	enum Kind { case transportStream, fragmentedMP4 }
+	enum Kind { case transportStream, fragmentedMP4, flac }
 
 	/// Where the stream starts, in seconds: the keyframe at or before the requested time.
 	let start: Double
@@ -22,6 +22,10 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 				do {
 					var reader = try MediaProbe.reader(path: path)
 					let actual = start > 0 ? try reader.seek(to: start) : 0
+					if kind == .flac {
+						cont.resume(returning: NativeRemux(start: actual, produce: try Self.flacStream(reader)))
+						return
+					}
 					if audio == .aac || audio == .ac3 {
 						guard let converted = TranscodedSource(inner: reader, target: audio == .aac ? .aac : .ac3) else { throw ContainerError.unsupported }
 						reader = converted
@@ -32,6 +36,8 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 					case .transportStream:
 						let remux = try TSRemuxer(source: reader)
 						cont.resume(returning: NativeRemux(start: actual) { try remux.next() })
+					case .flac:
+						break // returned above
 					case .fragmentedMP4:
 						let remux = try FMP4Remuxer(source: reader, minDuration: 0)
 						var sentInit = false
@@ -48,6 +54,37 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 					cont.resume(returning: nil)
 				}
 			}
+		}
+	}
+
+	/// FLAC from the first audio track of the file: the header, then frames as the samples are decoded.
+	private static func flacStream(_ reader: PacketSource) throws -> () throws -> [UInt8]? {
+		guard let a = reader.file.firstAudio, let decoder = AudioToolboxCodec.anyDecoder(for: reader.file.tracks[a]) else { throw ContainerError.unsupported }
+		let track = reader.file.tracks[a]
+		// Lossless sources keep 24 bits.
+		var deep = ["pcm_s24le", "pcm_s24be", "pcm_s32le", "pcm_s32be", "pcm_f32le"].contains(track.codec)
+		if track.codec == "flac", track.codecPrivate.count > 21 {
+			// Bits per sample of the STREAMINFO block.
+			deep = ((Int(track.codecPrivate[20] & 1) << 4 | Int(track.codecPrivate[21] >> 4)) + 1) > 16
+		}
+		guard let encoder = FlacEncoder(sampleRate: Int(decoder.sampleRate), channels: decoder.channels, bitsPerSample: deep ? 24 : 16) else { throw ContainerError.unsupported }
+		var sentHeader = false, finished = false
+		return {
+			if !sentHeader {
+				sentHeader = true
+				return encoder.header
+			}
+			while !finished {
+				guard let p = try reader.next() else {
+					finished = true
+					let rest = encoder.encode([], flush: true).flatMap { $0 }
+					return rest.isEmpty ? nil : rest
+				}
+				guard p.track == a else { continue }
+				let frames = encoder.encode(try decoder.decode(p.data)).flatMap { $0 }
+				if !frames.isEmpty { return frames }
+			}
+			return nil
 		}
 	}
 

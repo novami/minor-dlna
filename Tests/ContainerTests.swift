@@ -37,7 +37,8 @@ final class ContainerTests: XCTestCase {
 			XCTAssertEqual(got.channels, want.channels, name)
 			XCTAssertEqual(got.hasPicture, want.hasPicture, name)
 			XCTAssertEqual(got.pixFmt?.replacingOccurrences(of: "yuvj", with: "yuv"), want.pixFmt?.replacingOccurrences(of: "yuvj", with: "yuv"), name)
-			XCTAssertEqual(Double(got.durationMs ?? 0), Double(want.durationMs ?? 0), accuracy: 100, name)
+			// ffprobe only estimates the length of a raw AAC file from its size; the readers count the frames.
+			if got.container != "aac" { XCTAssertEqual(Double(got.durationMs ?? 0), Double(want.durationMs ?? 0), accuracy: 100, name) }
 			checked += 1
 		}
 		XCTAssertGreaterThan(checked, 10)
@@ -256,5 +257,38 @@ final class ContainerTests: XCTestCase {
 		while let p = try reader.next() { if p.track == a { pcm += try decoder.decode(p.data) } }
 		let rms = (stride(from: 40_000 * 6 + 2, to: 60_000 * 6, by: 6).reduce(0.0) { $0 + Double(pcm[$1] * pcm[$1]) } / 20_000).squareRoot()
 		XCTAssertEqual(rms, 0.0884, accuracy: 0.004)
+	}
+
+	/// What the FLAC encoder writes ffmpeg decodes to exactly the samples that went in, for mono and 5.1, and the app's decoder agrees.
+	func testFlacRoundTrip() async throws {
+		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
+		for name in ["plain.wav", "h264_ac3_51.mkv"] {
+			let reader = try MediaProbe.reader(path: samples.appending(path: name).path)
+			let a = try XCTUnwrap(reader.file.firstAudio)
+			let decoder = try XCTUnwrap(AudioToolboxCodec.anyDecoder(for: reader.file.tracks[a]))
+			var pcm: [Float] = []
+			while let p = try reader.next() { if p.track == a { pcm += try decoder.decode(p.data) } }
+			let encoder = try XCTUnwrap(FlacEncoder(sampleRate: Int(decoder.sampleRate), channels: decoder.channels, bitsPerSample: 16))
+			var file = encoder.header
+			for f in encoder.encode(pcm, flush: true) { file += f }
+			let url = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID()).flac")
+			defer { try? FileManager.default.removeItem(at: url) }
+			try Data(file).write(to: url)
+			let wanted = Data(pcm.flatMap { v -> [UInt8] in
+				let q = Int16(max(min((v * 32768).rounded(), 32767), -32768))
+				return [UInt8(truncatingIfNeeded: q), UInt8(truncatingIfNeeded: q >> 8)]
+			})
+			let wav = try await Prober.run(ffmpeg, ["-v", "error", "-i", url.path, "-c:a", "pcm_s16le", "-f", "wav", "-"], timeout: 60)
+			// The samples start after the "data" chunk header.
+			let marker = try XCTUnwrap(wav.range(of: Data("data".utf8)))
+			XCTAssertEqual(wav.suffix(from: marker.upperBound + 4), wanted, name)
+			// The app reads its own file back.
+			let back = try MediaProbe.reader(path: url.path)
+			let again = try XCTUnwrap(AudioToolboxCodec.anyDecoder(for: back.file.tracks[0]))
+			var count = 0
+			while let p = try back.next() { count += try again.decode(p.data).count }
+			XCTAssertEqual(count, pcm.count, name)
+		}
 	}
 }

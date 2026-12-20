@@ -30,7 +30,8 @@ nonisolated final class FMP4Remuxer {
 		muxer = mux
 		inter = Interleaver(source: source, tracks: tracks)
 		initSegment = mux.initSegment()
-		self.minDuration = minDuration
+		// Without video there are no keyframes to cut at: fragments of a couple of seconds.
+		self.minDuration = source.file.firstVideo == nil ? max(minDuration, 2) : minDuration
 		runs = Array(repeating: [], count: tracks.count)
 	}
 

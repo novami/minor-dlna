@@ -102,6 +102,7 @@ nonisolated enum AudioFiles {
 				let rate = Int(b[10]) << 12 | Int(b[11]) << 4 | Int(b[12] >> 4)
 				track.channels = Int(b[12] >> 1 & 7) + 1
 				track.sampleRate = rate
+				track.codecPrivate = Array("fLaC".utf8) + [0x80, 0, 0, 34] + Array(b[0..<34])
 				let total = Int(b[13] & 15) << 32 | Int(b[14]) << 24 | Int(b[15]) << 16 | Int(b[16]) << 8 | Int(b[17])
 				if rate > 0, total > 0 { file.durationMs = total * 1000 / rate }
 			} else if type == 4, len <= 8 << 20 {
@@ -303,7 +304,14 @@ nonisolated enum AudioFiles {
 		guard frames > 0, rate > 0 else { throw ContainerError.invalid("no frames") }
 		file.durationMs = frames * 1024 * 1000 / rate
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
-		file.tracks = [MediaTrack(id: 0, kind: .audio, codec: "aac", channels: channels > 0 ? channels : nil, sampleRate: rate)]
+		var t = MediaTrack(id: 0, kind: .audio, codec: "aac", channels: channels > 0 ? channels : nil, sampleRate: rate)
+		if let first = try? src.read(Int64(start), 7), first.count == 7 {
+			// AudioSpecificConfig: object type, rate index, channel configuration.
+			let objectType = Int(first[2] >> 6) + 1, index = Int(first[2] >> 2) & 15, config = Int(first[2] & 1) << 2 | Int(first[3] >> 6)
+			let v = objectType << 11 | index << 7 | config << 3
+			t.codecPrivate = [UInt8(v >> 8), UInt8(v & 0xFF)]
+		}
+		file.tracks = [t]
 		return file
 	}
 }
