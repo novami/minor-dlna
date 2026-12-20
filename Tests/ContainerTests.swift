@@ -65,4 +65,58 @@ final class ContainerTests: XCTestCase {
 			}
 		}
 	}
+
+	func testDecodeTimesOfBFrames() {
+		// Decode order I0 P3 B1 B2 P6 B4 B5 in 40 ms frames: the decode times rise by a frame and never pass the presentation times.
+		var dt = DecodeTimes<Int>()
+		let pts: [Int64] = [0, 3, 1, 2, 6, 4, 5].map { $0 * 3600 }
+		var out: [(Int, Int64, Int64)] = []
+		for (i, t) in pts.enumerated() { out += dt.add(i, pts: t) }
+		out += dt.finish()
+		XCTAssertEqual(out.map(\.0), Array(0..<7))
+		XCTAssertTrue(zip(out, out.dropFirst()).allSatisfy { $0.2 < $1.2 })
+		XCTAssertTrue(out.allSatisfy { $0.2 <= $0.1 })
+		XCTAssertEqual(out.map(\.1), pts)
+	}
+
+	/// Remuxed to MPEG-TS, every packet of the source comes out once, and the result reads back with the same streams.
+	func testRemuxToTransportStream() throws {
+		let source = samples.appending(path: "h264_ac3_51.mkv")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		let reader = try MediaProbe.reader(path: source.path)
+		var counts: [Int: Int] = [:]
+		while let p = try reader.next() { counts[p.track, default: 0] += 1 }
+		let remux = try TSRemuxer(source: try MediaProbe.reader(path: source.path))
+		var ts: [UInt8] = []
+		while let chunk = try remux.next() { ts += chunk }
+		XCTAssertEqual(ts.count % 188, 0)
+		var starts: [Int: Int] = [:]
+		for i in stride(from: 0, to: ts.count, by: 188) where ts[i + 1] & 0x40 != 0 {
+			starts[Int(ts[i + 1] & 0x1F) << 8 | Int(ts[i + 2]), default: 0] += 1
+		}
+		XCTAssertEqual(starts[0x100], counts[0])
+		XCTAssertEqual(starts[0x101], counts[1])
+		let out = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID()).ts")
+		defer { try? FileManager.default.removeItem(at: out) }
+		try Data(ts).write(to: out)
+		let info = try MediaProbe.probe(path: out.path).probeInfo
+		XCTAssertTrue(info.container == "mpegts" && info.videoCodec == "h264" && info.audioCodec == "ac3" && info.channels == 6 && info.height == 1080)
+		XCTAssertEqual(Double(info.durationMs ?? 0), 20000, accuracy: 100)
+	}
+
+	func testMP4PacketsMatchMatroska() throws {
+		let mp4 = samples.appending(path: "h264_aac.mp4"), mkv = samples.appending(path: "h264_aac.mkv")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: mp4.path), "no samples")
+		func sizes(_ path: String) throws -> [Int: [Int]] {
+			let r = try MediaProbe.reader(path: path)
+			var out: [Int: [Int]] = [:]
+			while let p = try r.next() { out[p.track, default: []].append(p.data.count) }
+			return out
+		}
+		let a = try sizes(mp4.path), b = try sizes(mkv.path)
+		XCTAssertEqual(a[0], b[0]) // the same video in both
+		XCTAssertEqual(a[1]?.count, b[1]?.count)
+		let r = try MediaProbe.reader(path: mp4.path)
+		XCTAssertEqual(try r.seek(to: 7.9), 6, accuracy: 0.1) // keyframes every two seconds from 0, the first audio shift apart
+	}
 }

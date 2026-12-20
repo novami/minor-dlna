@@ -33,12 +33,12 @@ nonisolated enum MP4 {
 		return out
 	}
 
-	static func probe(_ src: ByteSource) throws -> MediaFile {
+	/// The contents of the movie box.
+	static func movie(_ src: ByteSource) throws -> [UInt8] {
 		// Top-level boxes are walked in the file; only the movie box is read.
 		var p: Int64 = 0
-		var moov: [UInt8]?
 		var steps = 0
-		while p + 8 <= src.size, steps < 100_000, moov == nil {
+		while p + 8 <= src.size, steps < 100_000 {
 			steps += 1
 			let h = try src.read(p, 16)
 			guard h.count >= 8 else { break }
@@ -53,11 +53,16 @@ nonisolated enum MP4 {
 			guard size >= head, p + size <= src.size else { break }
 			if String(decoding: h[4..<8], as: UTF8.self) == "moov" {
 				guard size - head <= Int64(maxMoov) else { throw ContainerError.unsupported }
-				moov = try src.readExactly(p + head, Int(size - head))
+				return try src.readExactly(p + head, Int(size - head))
 			}
 			p += size
 		}
-		guard let moov else { throw ContainerError.invalid("no movie box") }
+		throw ContainerError.invalid("no movie box")
+	}
+
+	/// scanFragments reads the movie fragments for a duration the header does not give.
+	static func probe(_ src: ByteSource, scanFragments: Bool = true) throws -> MediaFile {
+		let moov = try movie(src)
 
 		var file = MediaFile(container: "mov,mp4,m4a,3gp,3g2,mj2")
 		var movieScale = 0, movieDuration = 0, fragmentDuration = 0
@@ -86,6 +91,9 @@ nonisolated enum MP4 {
 		guard !file.tracks.isEmpty else { throw ContainerError.invalid("no tracks") }
 		let units = movieDuration > 0 ? movieDuration : fragmentDuration
 		if movieScale > 0, units > 0 { file.durationMs = Int(Int64(units) * 1000 / Int64(movieScale)) }
+		if file.durationMs == nil, scanFragments, children(moov, 0..<moov.count).contains(where: { $0.type == "mvex" }) {
+			file.durationMs = (try? MP4Reader(src: src, file: file))?.durationMs
+		}
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
 		return file
 	}
@@ -106,6 +114,8 @@ nonisolated enum MP4 {
 					case "mdhd":
 						let v = Array(b[m.data])
 						let off = v.first == 1 ? 32 : 20
+						let scaleAt = v.first == 1 ? 20 : 12
+						if v.count >= scaleAt + 4 { t.timescale = max(Int(Array(v[scaleAt..<scaleAt + 4]).bigEndian), 1) }
 						if v.count >= off + 2 {
 							let l = Int(v[off]) << 8 | Int(v[off + 1])
 							let chars = [(l >> 10) & 31, (l >> 5) & 31, l & 31].compactMap { UnicodeScalar(UInt8($0 + 0x60)) }
@@ -146,7 +156,12 @@ nonisolated enum MP4 {
 		func sub(_ from: Int) {
 			if v.count > from { kids = children(v, from..<v.count) }
 		}
-		func kid(_ name: String) -> [UInt8]? { kids.first { $0.type == name }.map { Array(v[$0.data]) } }
+		func kid(_ name: String) -> [UInt8]? {
+			if let b = kids.first(where: { $0.type == name }) { return Array(v[b.data]) }
+			// QuickTime wraps the codec boxes of sound entries in a "wave" box.
+			guard let wave = kids.first(where: { $0.type == "wave" }) else { return nil }
+			return children(v, wave.data).first { $0.type == name }.map { Array(v[$0.data]) }
+		}
 
 		switch handler {
 		case "vide":
@@ -156,7 +171,7 @@ nonisolated enum MP4 {
 			sub(78)
 			if fourcc == "encv", let f = kid("sinf").flatMap({ frma($0) }) { fourcc = f }
 			t.codec = videoCodec(fourcc, esds: kid("esds"))
-			t.codecPrivate = kid("avcC") ?? kid("hvcC") ?? kid("av1C") ?? kid("vpcC") ?? []
+			t.codecPrivate = kid("avcC") ?? kid("hvcC") ?? kid("av1C") ?? kid("vpcC") ?? kid("esds").flatMap { decoderConfig($0)?.specific } ?? []
 			switch t.codec {
 			case "h264": t.pixFmt = VideoParams.avcC(t.codecPrivate) ?? "yuv420p"
 			case "hevc": t.pixFmt = VideoParams.hvcC(t.codecPrivate) ?? "yuv420p"
@@ -173,6 +188,7 @@ nonisolated enum MP4 {
 			if fourcc == "enca", let f = kid("sinf").flatMap({ frma($0) }) { fourcc = f }
 			t.codec = audioCodec(fourcc, esds: kid("esds"))
 			if let n = audioChannels(t.codec, esds: kid("esds"), dac3: kid("dac3"), dec3: kid("dec3")) { channels = n }
+			t.codecPrivate = (kid("esds").flatMap { decoderConfig($0)?.specific } ?? kid("dOps") ?? kid("dfLa") ?? kid("alac") ?? [])
 			t.channels = channels > 0 ? channels : nil
 		default:
 			t.codec = ["tx3g": "mov_text", "text": "mov_text", "wvtt": "webvtt", "c608": "eia_608", "stpp": "ttml"][fourcc] ?? fourcc

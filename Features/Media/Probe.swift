@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Technical details and tags of a video or audio file, from ffprobe.
 nonisolated struct ProbeInfo: Sendable, Equatable {
@@ -45,7 +46,7 @@ nonisolated struct Prober: Sendable {
 
 	func probe(_ path: String, timeout: TimeInterval = 30) async throws -> ProbeInfo {
 		// Own readers first; ffprobe only for what they do not know.
-		if let info = await Self.native(path) { return info }
+		if let info = try await Self.native(path, timeout: timeout) { return info }
 		return try await probeWithFFprobe(path, timeout: timeout)
 	}
 
@@ -58,13 +59,20 @@ nonisolated struct Prober: Sendable {
 		return try Self.parse(out)
 	}
 
-	/// nil when the file is not in a format the app reads itself, or damaged.
-	static func native(_ path: String) async -> ProbeInfo? {
-		await withCheckedContinuation { cont in
-			DispatchQueue.global(qos: .utility).async {
-				cont.resume(returning: try? MediaProbe.probe(path: path).probeInfo)
+	/// nil when the file is not in a format the app reads itself, or damaged. A file that does not answer in time
+	/// (a stalled network volume) fails like a stuck ffprobe did.
+	static func native(_ path: String, timeout: TimeInterval = 30) async throws -> ProbeInfo? {
+		let result: Result<ProbeInfo?, Failed> = await withCheckedContinuation { cont in
+			let done = Mutex(false)
+			let finish: @Sendable (Result<ProbeInfo?, Failed>) -> Void = { r in
+				if done.withLock({ was in defer { was = true }; return !was }) { cont.resume(returning: r) }
 			}
+			DispatchQueue.global(qos: .utility).async {
+				finish(.success(try? MediaProbe.probe(path: path).probeInfo))
+			}
+			DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { finish(.failure(Failed(description: "the file did not answer in \(Int(timeout)) s"))) }
 		}
+		return try result.get()
 	}
 
 	static func parse(_ data: Data) throws -> ProbeInfo {

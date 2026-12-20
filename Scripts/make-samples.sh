@@ -45,6 +45,7 @@ make tagged.flac -f lavfi -i "$A" -i "$COVER" -map 0:a -map 1:v -c:a flac -c:v c
 make tagged.ogg -f lavfi -i "$A" -c:a libopus "${TAGS[@]}"
 make plain.wav -f lavfi -i "$A" -c:a pcm_s16le
 make h264_eac3.mp4 -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a eac3 -b:a 640k -ac 6 -shortest
+make h264_aac_frag.mp4 -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a aac -b:a 192k -movflags frag_keyframe+empty_moov+default_base_moof -shortest
 make hevc10.mp4 -f lavfi -i "$V" -f lavfi -i "$A" -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -tag:v hvc1 -x265-params log-level=error -c:a aac -shortest
 make h264_aac.mov -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a aac -shortest
 make h264_422_10bit.mkv -f lavfi -i "$V" -c:v libx264 -preset ultrafast -pix_fmt yuv422p10le -an

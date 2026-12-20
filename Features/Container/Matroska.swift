@@ -15,7 +15,19 @@ nonisolated enum Matroska {
 	/// Largest header element read into memory; tags and tracks of real files are a few kilobytes.
 	private static let maxElement: Int64 = 16 << 20
 
-	static func probe(_ src: ByteSource) throws -> MediaFile {
+	/// Where the parts of a file are, for the packet reader.
+	struct Layout {
+		var segmentStart: Int64 = 0
+		var segmentEnd: Int64 = 0
+		/// Nanoseconds per timestamp unit.
+		var scale: UInt64 = 1_000_000
+		var cues: Int64?
+		var firstCluster: Int64?
+	}
+
+	static func probe(_ src: ByteSource) throws -> MediaFile { try open(src).file }
+
+	static func open(_ src: ByteSource) throws -> (file: MediaFile, layout: Layout) {
 		guard let eh = try EBML.header(src, at: 0), eh.id == Element.ebml, let esize = eh.size, esize < 4096,
 		      let seg = try EBML.header(src, at: Int64(eh.length) + esize), seg.id == Element.segment else { throw ContainerError.unsupported }
 		let start = Int64(eh.length) + esize + Int64(seg.length)
@@ -56,6 +68,7 @@ nonisolated enum Matroska {
 			steps += 1
 			guard let h = try EBML.header(src, at: p) else { break }
 			let body = p + Int64(h.length)
+			if h.id == Element.cluster, found[Element.cluster] == nil { found[Element.cluster] = p }
 			guard let size = h.size, body + size <= end else {
 				if h.id == Element.cluster { break }
 				throw ContainerError.truncated
@@ -68,7 +81,7 @@ nonisolated enum Matroska {
 			case Element.cues:
 				found[Element.cues] = p
 			case Element.cluster:
-				if found[Element.cluster] == nil { found[Element.cluster] = p }
+				break
 			default: break
 			}
 			// Everything the probe needs sits before the first cluster, except tags that the seek head points to.
@@ -90,7 +103,10 @@ nonisolated enum Matroska {
 		if ms == nil || ms == 0 { ms = try lastCueTime(src, at: found[Element.cues], scale: scale) }
 		file.durationMs = ms.flatMap { $0 > 0 ? $0 : nil }
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
-		return file
+		let layout = Layout(segmentStart: start, segmentEnd: end, scale: scale, cues: found[Element.cues], firstCluster: found[Element.cluster])
+		let ticks = Int(max(1_000_000_000 / scale, 1))
+		for i in file.tracks.indices { file.tracks[i].timescale = ticks }
+		return (file, layout)
 	}
 
 	private static func seekEntries(_ b: [UInt8], base: Int64) -> [UInt32: Int64] {
@@ -122,6 +138,8 @@ nonisolated enum Matroska {
 			case 0x63A2: t.codecPrivate = Array(d)
 			case 0x536E: t.title = EBML.string(d)
 			case 0x22B59C: t.language = EBML.string(d)
+			case 0x23E383: t.defaultDuration = Int64(clamping: EBML.uint(d))
+			case 0x6D80: t.strippedHeader = headerStripping(Array(d)) ?? []
 			case 0xE0:
 				let v = Array(d)
 				for x in EBML.children(v) {
@@ -143,6 +161,23 @@ nonisolated enum Matroska {
 		t.kind = type == 1 ? .video : type == 2 ? .audio : type == 17 ? .subtitle : .other
 		if t.kind == .video { t.pixFmt = pixFmt(t) }
 		return t
+	}
+
+	/// The bytes of a "header stripping" content compression (algorithm 3), the only one in use.
+	private static func headerStripping(_ b: [UInt8]) -> [UInt8]? {
+		for enc in EBML.children(b) where enc.id == 0x6240 {
+			let e = Array(b[enc.data])
+			for comp in EBML.children(e) where comp.id == 0x5034 {
+				let c = Array(e[comp.data])
+				var algo: UInt64 = 0, settings: [UInt8] = []
+				for x in EBML.children(c) {
+					if x.id == 0x4254 { algo = EBML.uint(c[x.data]) }
+					if x.id == 0x4255 { settings = Array(c[x.data]) }
+				}
+				if algo == 3 { return settings }
+			}
+		}
+		return nil
 	}
 
 	private static func pixFmt(_ t: MediaTrack) -> String {

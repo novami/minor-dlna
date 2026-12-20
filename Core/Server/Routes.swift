@@ -217,7 +217,7 @@ nonisolated struct Routes: Sendable {
 
 	private func transcode(_ req: HTTPRequest) async -> HTTPResponse {
 		let file = req.parameters["file"] ?? ""
-		guard transcoder.available, let plan = Plan(key: file.prefix { $0 != "." }),
+		guard let plan = Plan(key: file.prefix { $0 != "." }),
 		      let item = req.parameters["item"], Int64(item) != nil, let obj = catalog.media(Substring(item)),
 		      let path = obj.path, let kind = obj.format?.kind, kind == .video || kind == .audio,
 		      plan.video == nil || kind == .video else { return HTTPResponse(status: .notFound) }
@@ -227,22 +227,37 @@ nonisolated struct Routes: Sendable {
 		captions(obj, req, &h)
 		var start = 0.0
 		let dur = Double(obj.durationMs ?? 0) / 1000
-		// A live conversion cannot use Range, so the TV seeks by time: ffmpeg restarts at the asked position.
+		var seekTo: Double?
+		// A live conversion cannot use Range, so the TV seeks by time: the stream restarts at the asked position.
 		if let tsr = req.headers[.timeSeekRange] {
 			guard let from = Transcoder.parseNPT(tsr), dur <= 0 || from < dur else { return HTTPResponse(status: .rangeNotSatisfiable, headers: h) }
 			start = from
-			// A copied stream starts at the keyframe before, and the reply says where it really starts.
-			if plan.video != nil, plan.video == .copy || plan.audio == .copy { start = await transcoder.keyframe(path, before: start) }
-			if dur > 0 { h[.timeSeekRange] = String(format: "npt=%.3f-%.3f/%.3f", start, dur, dur) }
+			seekTo = from
 		}
+		// Copied video and audio go through the app's own muxer; anything else, or a file it cannot read, through ffmpeg.
+		var native: NativeRemux?
+		if plan.video == .copy, plan.audio == .copy || plan.audio == nil { native = await NativeRemux.open(path: path, start: start) }
+		if let native {
+			start = native.start
+		} else {
+			guard transcoder.available else { return HTTPResponse(status: .serviceUnavailable) }
+			// A copied stream starts at the keyframe before, and the reply says where it really starts.
+			if seekTo != nil, plan.video != nil, plan.video == .copy || plan.audio == .copy { start = await transcoder.keyframe(path, before: start) }
+		}
+		if seekTo != nil, dur > 0 { h[.timeSeekRange] = String(format: "npt=%.3f-%.3f/%.3f", start, dur, dur) }
 		if req.method == .head { return HTTPResponse(status: .ok, headers: h) }
 		guard let lease = await transcoder.acquire() else {
 			AppLog.server.warning("transcode refused, all sessions busy")
 			return HTTPResponse.text("Všechny převody jsou obsazené, zkuste to za chvíli.", status: .serviceUnavailable)
 		}
+		let session = TranscodeSession(title: obj.title, client: req.remoteIP, plan: plan.key)
+		if let native {
+			return HTTPResponse(status: .ok, headers: h, body: .stream { [transcoder] writer in
+				try await transcoder.stream(native: native, session: session, lease: lease, to: writer)
+			})
+		}
 		let args = Transcoder.args(plan, path: path, start: start,
 		                           decodesInHardware: Transcoder.decodesInHardware(obj))
-		let session = TranscodeSession(title: obj.title, client: req.remoteIP, plan: plan.key)
 		return HTTPResponse(status: .ok, headers: h, body: .stream { [transcoder, start] writer in
 			try await transcoder.stream(args, session: session, from: start, lease: lease, to: writer)
 		})

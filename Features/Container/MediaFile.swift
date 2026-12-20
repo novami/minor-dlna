@@ -21,6 +21,12 @@ nonisolated struct MediaTrack: Sendable, Equatable {
 	var isDefault = false
 	var isForced = false
 	var attachedPicture = false
+	/// Ticks per second of the packet timestamps of this track.
+	var timescale = 1000
+	/// Nominal length of one frame in nanoseconds.
+	var defaultDuration: Int64?
+	/// Bytes the container removed from the start of every packet (Matroska header stripping).
+	var strippedHeader: [UInt8] = []
 }
 
 /// What a container says about itself, without reading any media data.

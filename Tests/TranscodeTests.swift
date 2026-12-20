@@ -98,6 +98,42 @@ final class TranscodeTests: XCTestCase {
 		XCTAssertTrue(subs.text.hasSuffix("š\n"))
 	}
 
+	/// Copied video and audio are muxed by the app itself, also from a time in the middle.
+	func testNativeRemuxForLG() async throws {
+		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
+		try FileManager.default.createDirectory(at: dir.appending(path: "Filmy"), withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: dir) }
+		do {
+			_ = try await Prober.run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=25", "-f", "lavfi", "-i", "sine=d=6",
+			                                  "-c:v", "h264_videotoolbox", "-g", "25", "-c:a", "ac3", dir.appending(path: "Filmy/Film (2020).mkv").path], timeout: 60)
+		} catch {
+			throw XCTSkip("VideoToolbox cannot encode here (a virtual machine?): \(error)")
+		}
+		let lib = Library(name: "Filmy", paths: [dir.appending(path: "Filmy").path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
+		var settings = Settings(name: "Test")
+		settings.libraries = [lib]
+		let store = try Store(url: dir.appending(path: "index.sqlite"))
+		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
+		let scanner = LibraryScanner(store: store, libraries: libs) { _ in }
+		scanner.scanAll(force: true)
+		_ = await scanner.probePending(for: .seconds(30))
+		let router = Routes(config: ServerConfig(settings: settings, version: "test", iconURL: nil), store: store, libraries: libs).router()
+		let didl = await call(router, .post, "/cds/control", headers: [.userAgent: "LG webOS TV", HTTPHeaderName("SOAPAction"): #""urn:schemas-upnp-org:service:ContentDirectory:1#Browse""#],
+		                      body: soapBrowse("Cmovies/all")).text
+		let item = try XCTUnwrap(didl.firstMatch(of: /\/media\/(\d+)/)?.1)
+
+		let ts = await call(router, .get, "/transcode/\(item)/copy-copy.ts", headers: [.timeSeekRange: "npt=2.5-"])
+		XCTAssertEqual(ts.status, .ok)
+		XCTAssertTrue(ts.headers[.timeSeekRange]?.hasPrefix("npt=2.000-6.0") == true)
+		XCTAssertTrue(ts.body.first == 0x47 && ts.body.count % 188 == 0)
+		let out = dir.appending(path: "out.ts")
+		try ts.body.write(to: out)
+		let info = try MediaProbe.probe(path: out.path).probeInfo
+		XCTAssertTrue(info.container == "mpegts" && info.videoCodec == "h264" && info.audioCodec == "ac3" && info.width == 320)
+		XCTAssertEqual(Double(info.durationMs ?? 0), 4000, accuracy: 120)
+	}
+
 	func testDecideForBrowser() {
 		XCTAssertTrue(Plan.decideBrowser(media("mov,mp4,m4a", "h264", "aac", kind: "x.mp4"), hevc: false) == .direct)
 		XCTAssertTrue(Plan.decideBrowser(media("matroska,webm", "h264", "ac3"), hevc: false) == Plan(video: .copy, audio: .aac))
