@@ -236,8 +236,8 @@ nonisolated struct Routes: Sendable {
 		}
 		// Copied video and audio go through the app's own muxer; anything else, or a file it cannot read, through ffmpeg.
 		var native: NativeRemux?
-		if plan.video == .copy, [.copy, .aac, .ac3, nil].contains(plan.audio) {
-			native = await NativeRemux.open(path: path, start: start, audio: plan.audio)
+		if plan.video == .copy || plan.video == .h264, [.copy, .aac, .ac3, nil].contains(plan.audio) {
+			native = await NativeRemux.open(path: path, start: start, video: plan.video, audio: plan.audio)
 		} else if plan.video == nil, plan.audio == .flac {
 			native = await NativeRemux.open(path: path, start: start, kind: .flac)
 		}

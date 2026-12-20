@@ -16,7 +16,7 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 	}
 
 	/// nil when the app cannot do this file itself (unknown container, a codec that needs converting).
-	static func open(path: String, start: Double, kind: Kind = .transportStream, audio: Plan.Audio? = .copy) async -> NativeRemux? {
+	static func open(path: String, start: Double, kind: Kind = .transportStream, video: Plan.Video? = .copy, audio: Plan.Audio? = .copy) async -> NativeRemux? {
 		await withCheckedContinuation { cont in
 			DispatchQueue.global(qos: .userInitiated).async {
 				do {
@@ -25,6 +25,12 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 					if kind == .flac {
 						cont.resume(returning: NativeRemux(start: actual, produce: try Self.flacStream(reader)))
 						return
+					}
+					if video == .h264 || video == .sdr {
+						guard let converted = VideoConvertedSource(inner: reader, sdr: video == .sdr) else { throw ContainerError.unsupported }
+						reader = converted
+					} else if video != .copy, video != nil {
+						throw ContainerError.unsupported
 					}
 					if audio == .aac || audio == .ac3 {
 						guard let converted = TranscodedSource(inner: reader, target: audio == .aac ? .aac : .ac3) else { throw ContainerError.unsupported }

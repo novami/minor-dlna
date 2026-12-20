@@ -153,6 +153,7 @@ nonisolated enum LegacyContainers {
 			} else {
 				continue
 			}
+			t.timescale = 90_000 // the times of PES packets
 			file.tracks.append(t)
 		}
 		guard !file.tracks.isEmpty else { throw ContainerError.invalid("no streams") }

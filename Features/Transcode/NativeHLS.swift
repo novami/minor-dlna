@@ -27,18 +27,22 @@ nonisolated final class NativeHLS: HLSWorker, @unchecked Sendable {
 	private static let rate = 2.0, burst = 60.0
 
 	/// nil when the app cannot do this file itself.
-	static func start(path: String, from start: Double, hdr: HDR, audio: Plan.Audio? = .copy, dir: URL, finished: @escaping @Sendable () -> Void) async -> NativeHLS? {
+	static func start(path: String, from start: Double, hdr: HDR, video: Plan.Video? = .copy, audio: Plan.Audio? = .copy, dir: URL, finished: @escaping @Sendable () -> Void) async -> NativeHLS? {
 		let prepared: (FMP4Remuxer, Double)? = await withCheckedContinuation { cont in
 			DispatchQueue.global(qos: .userInitiated).async {
 				do {
 					var reader = try MediaProbe.reader(path: path)
 					let at = start > 0 ? try reader.seek(to: start) : 0
+					if video == .h264 || video == .sdr {
+						guard let converted = VideoConvertedSource(inner: reader, sdr: video == .sdr) else { throw ContainerError.unsupported }
+						reader = converted
+					}
 					if audio == .aac {
 						guard let converted = TranscodedSource(inner: reader, target: .aac) else { throw ContainerError.unsupported }
 						reader = converted
 					}
 					var colour: MediaTrack.Colour?
-					if let t = hdr.transfer { colour = .init(primaries: 9, transfer: t == "smpte2084" ? 16 : 18, matrix: 9, fullRange: false) }
+					if video == .copy, let t = hdr.transfer { colour = .init(primaries: 9, transfer: t == "smpte2084" ? 16 : 18, matrix: 9, fullRange: false) }
 					cont.resume(returning: (try FMP4Remuxer(source: reader, minDuration: segment, colour: colour), at))
 				} catch {
 					AppLog.transcode.debug("native hls not possible: \(String(describing: error), privacy: .public)")

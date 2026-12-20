@@ -152,6 +152,8 @@ def native_command(name, sample):
         return [NATIVE, "mp4", f]
     if name == "ts_aac":
         return [NATIVE, "ts", f, "0", "aac"]
+    if name == "ts_h264":
+        return [NATIVE, "ts", f, "0", "aac", "sdr" if sample.startswith("hevc") else "h264"]
     return None
 
 

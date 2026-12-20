@@ -16,7 +16,7 @@ nonisolated struct DecodeTimes<Item> {
 	private var held: [(item: Item, pts: Int64)] = []
 	private var lastDTS: Int64?
 	/// Frames looked at to find the depth.
-	private static var probe: Int { 96 }
+	private static var probe: Int { 48 }
 
 	/// Frames that are ready, in decode order, with their presentation and decode times.
 	mutating func add(_ item: Item, pts: Int64) -> [(Item, Int64, Int64)] {

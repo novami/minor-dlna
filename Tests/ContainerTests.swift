@@ -291,4 +291,27 @@ final class ContainerTests: XCTestCase {
 			XCTAssertEqual(count, pcm.count, name)
 		}
 	}
+
+	/// Video converted by VideoToolbox plays: H.264 in 1080p at most, also from HDR and from sources with reordered pictures.
+	func testVideoConversion() throws {
+		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		for (name, sdr, frames) in [("h264_aac.mkv", false, 500), ("hevc10_eac3_hdr.mkv", true, 500), ("mpeg2_ac3.mpg", false, 500)] {
+			let source = samples.appending(path: name)
+			try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+			let converted = try XCTUnwrap(VideoConvertedSource(inner: try MediaProbe.reader(path: source.path), sdr: sdr), name)
+			let remux = try TSRemuxer(source: converted)
+			var ts: [UInt8] = []
+			while let chunk = try remux.next() { ts += chunk }
+			let out = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID()).ts")
+			defer { try? FileManager.default.removeItem(at: out) }
+			try Data(ts).write(to: out)
+			XCTAssertEqual(try Self.decodeErrors(ffmpeg, out.path), "", name)
+			let info = try MediaProbe.probe(path: out.path).probeInfo
+			XCTAssertTrue(info.videoCodec == "h264" && info.width == 1920 && info.height == 1080 && info.pixFmt == "yuv420p", name)
+			// Every picture is there once.
+			var starts = 0
+			for i in stride(from: 0, to: ts.count, by: 188) where ts[i + 1] & 0x40 != 0 && (Int(ts[i + 1] & 0x1F) << 8 | Int(ts[i + 2])) == 0x100 { starts += 1 }
+			XCTAssertEqual(starts, frames, name)
+		}
+	}
 }
