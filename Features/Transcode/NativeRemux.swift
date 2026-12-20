@@ -22,8 +22,8 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 				do {
 					var reader = try MediaProbe.reader(path: path)
 					let actual = start > 0 ? try reader.seek(to: start) : 0
-					if audio == .aac {
-						guard let converted = TranscodedSource(inner: reader, target: .aac) else { throw ContainerError.unsupported }
+					if audio == .aac || audio == .ac3 {
+						guard let converted = TranscodedSource(inner: reader, target: audio == .aac ? .aac : .ac3) else { throw ContainerError.unsupported }
 						reader = converted
 					} else if audio != .copy, audio != nil {
 						throw ContainerError.unsupported

@@ -232,4 +232,29 @@ final class ContainerTests: XCTestCase {
 		}
 		XCTAssertEqual(2 * (re * re + im * im).squareRoot() / 20_000, 0.125, accuracy: 0.005)
 	}
+
+	/// The AC-3 encoder writes frames both ffmpeg and the system decoder take, with the level it was given.
+	func testAC3EncoderFromSurroundSound() throws {
+		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let source = samples.appending(path: "h264_eac3_51.mkv")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		let converted = try XCTUnwrap(TranscodedSource(inner: try MediaProbe.reader(path: source.path), target: .ac3))
+		let remux = try TSRemuxer(source: converted)
+		var ts: [UInt8] = []
+		while let chunk = try remux.next() { ts += chunk }
+		let out = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID()).ts")
+		defer { try? FileManager.default.removeItem(at: out) }
+		try Data(ts).write(to: out)
+		XCTAssertEqual(try Self.decodeErrors(ffmpeg, out.path), "")
+		let info = try MediaProbe.probe(path: out.path).probeInfo
+		XCTAssertTrue(info.audioCodec == "ac3" && info.channels == 6)
+		// The system decoder gives the 440 Hz tone, which sits in the centre channel, at its original level.
+		let reader = try MediaProbe.reader(path: out.path)
+		let a = try XCTUnwrap(reader.file.firstAudio)
+		let decoder = try XCTUnwrap(AudioToolboxCodec.decoder(for: reader.file.tracks[a]))
+		var pcm: [Float] = []
+		while let p = try reader.next() { if p.track == a { pcm += try decoder.decode(p.data) } }
+		let rms = (stride(from: 40_000 * 6 + 2, to: 60_000 * 6, by: 6).reduce(0.0) { $0 + Double(pcm[$1] * pcm[$1]) } / 20_000).squareRoot()
+		XCTAssertEqual(rms, 0.0884, accuracy: 0.004)
+	}
 }

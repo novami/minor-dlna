@@ -2,41 +2,54 @@ import Foundation
 
 /// Converts the packets of one audio track to another codec: decode, mix down, encode.
 nonisolated final class AudioTranscoder {
-	enum Target { case aac }
+	enum Target { case aac, ac3 }
 
 	let output: MediaTrack
 	private let decoder: AudioDecoder
-	private let encoder: AudioToolboxCodec
+	private let encode: ([Float], Bool) throws -> [[UInt8]]
 	private let channelsIn: Int
 	private let channelsOut: Int
 	private let rate: Double
 	private var started: Int64?
 	private var emitted: Int64 = 0
 	private let priming: Int64
-	private let framesPerPacket = 1024
+	private let framesPerPacket: Int
 
-	/// nil when the input cannot be decoded or the target not encoded by the system codecs.
+	/// nil when the input cannot be decoded or the target not encoded.
 	init?(input: MediaTrack, target: Target) {
 		guard let dec = AudioToolboxCodec.anyDecoder(for: input) else { return nil }
 		let rate = dec.sampleRate, channelsIn = dec.channels
-		// AAC for web players and TVs is stereo.
-		let channelsOut = 2
-		guard let enc = AudioToolboxCodec.aacEncoder(rate: rate, channels: channelsOut, bitrate: 192_000) else { return nil }
+		var t = MediaTrack(id: input.id, kind: .audio)
+		switch target {
+		case .aac:
+			// AAC for web players and TVs is stereo.
+			channelsOut = 2
+			guard let enc = AudioToolboxCodec.aacEncoder(rate: rate, channels: 2, bitrate: 192_000) else { return nil }
+			encode = { try enc.encode($0, flush: $1) }
+			framesPerPacket = 1024
+			priming = Int64(enc.primingFrames)
+			t.codec = "aac"
+			t.codecPrivate = enc.audioSpecificConfig
+			guard !t.codecPrivate.isEmpty else { return nil }
+		case .ac3:
+			// Up to 5.1; the bit rate follows the number of channels.
+			channelsOut = min(channelsIn, 6)
+			let bitrate = [1: 192_000, 2: 256_000, 3: 384_000, 4: 384_000, 5: 448_000, 6: 640_000][channelsOut] ?? 640_000
+			guard let enc = AC3Encoder(sampleRate: Int(rate), channels: channelsOut, bitrate: bitrate) else { return nil }
+			encode = { enc.encode($0, flush: $1) }
+			framesPerPacket = 1536
+			priming = 256
+			t.codec = "ac3"
+		}
 		decoder = dec
-		encoder = enc
 		self.channelsIn = channelsIn
-		self.channelsOut = channelsOut
 		self.rate = rate
-		priming = Int64(enc.primingFrames)
-		var t = MediaTrack(id: input.id, kind: .audio, codec: "aac")
-		t.codecPrivate = enc.audioSpecificConfig
 		t.channels = channelsOut
 		t.sampleRate = Int(rate)
 		t.timescale = 90_000
 		t.language = input.language
 		t.title = input.title
 		t.isDefault = input.isDefault
-		guard !t.codecPrivate.isEmpty else { return nil }
 		output = t
 	}
 
@@ -44,11 +57,11 @@ nonisolated final class AudioTranscoder {
 	func convert(_ p: Packet, scale: Int64) throws -> [Packet] {
 		if started == nil { started = (p.pts * 90_000 + scale / 2) / scale }
 		let samples = Self.mix(try decoder.decode(p.data), from: channelsIn, to: channelsOut)
-		return packets(try encoder.encode(samples))
+		return packets(try encode(samples, false))
 	}
 
 	/// What the encoder still holds at the end of the stream.
-	func finish() throws -> [Packet] { packets(try encoder.encode([], flush: true)) }
+	func finish() throws -> [Packet] { packets(try encode([], true)) }
 
 	private func packets(_ frames: [[UInt8]]) -> [Packet] {
 		guard let start = started else { return [] }
@@ -65,6 +78,23 @@ nonisolated final class AudioTranscoder {
 	/// Interleaved samples of a layout in the order of AudioToolbox (L R C LFE Ls Rs ...) mixed down or up to `to` channels.
 	static func mix(_ s: [Float], from: Int, to: Int) -> [Float] {
 		guard from != to, from > 0 else { return s }
+		if to == 6, from > 6 {
+			// 6.1 and 7.1 to 5.1: the extra surrounds join the two surround channels.
+			let n = s.count / from
+			var out = [Float](repeating: 0, count: n * 6)
+			for f in 0..<n {
+				let i = f * from
+				for c in 0..<4 { out[f * 6 + c] = s[i + c] }
+				if from == 7 {
+					out[f * 6 + 4] = s[i + 4] + 0.7071 * s[i + 6]
+					out[f * 6 + 5] = s[i + 5] + 0.7071 * s[i + 6]
+				} else {
+					out[f * 6 + 4] = 0.7071 * (s[i + 4] + s[i + 6])
+					out[f * 6 + 5] = 0.7071 * (s[i + 5] + s[i + 7])
+				}
+			}
+			return out
+		}
 		let frames = s.count / from
 		var out = [Float](repeating: 0, count: frames * to)
 		guard to == 2 else { return out }
