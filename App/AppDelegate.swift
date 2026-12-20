@@ -26,7 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 		if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
 	}
 
-	/// Stops the server before the app quits: SSDP says goodbye and ffmpeg processes end.
+	/// Stops the server before the app quits: SSDP says goodbye and conversions end.
 	static var shutdown: (@MainActor () async -> Void)?
 
 	func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

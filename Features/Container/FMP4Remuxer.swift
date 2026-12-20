@@ -20,7 +20,9 @@ nonisolated final class FMP4Remuxer {
 
 	/// Throws ContainerError.unsupported when a codec cannot go into MP4 as it is.
 	/// colour replaces the colour description of the video, for HDR the container does not state completely.
-	init(source: PacketSource, minDuration: Double, colour: MediaTrack.Colour? = nil) throws {
+	init(source original: PacketSource, minDuration: Double, colour: MediaTrack.Colour? = nil) throws {
+		var source = original
+		if original.file.tracks.contains(where: { $0.inTransportForm }) { source = try TransportToMP4(inner: original) }
 		var tracks: [Int] = []
 		if let v = source.file.firstVideo { tracks.append(v) }
 		if let a = source.file.firstAudio { tracks.append(a) }

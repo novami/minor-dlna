@@ -4,15 +4,10 @@ import XCTest
 @testable import MinorDLNA
 
 final class MediaTests: XCTestCase {
-	func testProbeOutput() throws {
-		let json = #"""
-		{"streams": [{"codec_type": "audio", "codec_name": "flac", "channels": 2},
-		             {"codec_type": "video", "codec_name": "mjpeg", "width": 500, "height": 500, "disposition": {"attached_pic": 1}}],
-		 "format": {"format_name": "flac", "duration": "215.250000", "bit_rate": "900000",
-		            "tags": {"TITLE": "Píseň", "ARTIST": "Host", "album_artist": "Kapela", "ALBUM": "Album", "track": "03/12", "DATE": "2019-05-01"}}}
-		"""#
-		let p = try Prober.parse(Data(json.utf8))
-		XCTAssertTrue(p.durationMs == 215_250 && p.audioCodec == "flac" && p.videoCodec == nil && p.hasPicture)
+	func testProbeTagsMerge() {
+		var p = ProbeInfo()
+		(p.durationMs, p.audioCodec, p.hasPicture) = (215_250, "flac", true)
+		p.tags = ["title": "Píseň", "artist": "Host", "album_artist": "Kapela", "album": "Album", "track": "03/12", "date": "2019-05-01"]
 		let m = AudioMeta.merge(AudioMeta.fromLayout(rel: "Složka/Jiné/07 Soubor.flac", path: "/nonexistent/x.flac"), p)
 		XCTAssertTrue(m.title == "Píseň" && m.artist == "Host" && m.albumArtist == "Kapela" && m.album == "Album")
 		XCTAssertTrue(m.track == 3 && m.year == 2019 && m.hasArt)
@@ -41,15 +36,14 @@ final class MediaTests: XCTestCase {
 	}
 
 	func testProbeMusic() async throws {
-		let ffmpeg = try XCTUnwrap(FFmpegTools.path("ffmpeg"), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
-		XCTAssertTrue(Prober().available)
+		let ffmpeg = try DevTools.ffmpeg()
 		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
 		defer { try? FileManager.default.removeItem(at: dir) }
 		let root = dir.appending(path: "Hudba")
 		try FileManager.default.createDirectory(at: root.appending(path: "Složka/Deska"), withIntermediateDirectories: true)
 		for (name, tags) in [("Složka/Deska/01 Bez tagů.m4a", [String]()),
 		                     ("Složka/Deska/02 Tagy.m4a", ["artist=Host", "album_artist=Kapela", "album=Album", "title=Píseň", "genre=Rock"])] {
-			_ = try await Prober.run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac"]
+			_ = try await DevTools.run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-c:a", "aac"]
 				+ tags.flatMap { ["-metadata", $0] } + [root.appending(path: name).path], timeout: 30)
 		}
 		let lib = Library(name: "Hudba", paths: [root.path(percentEncoded: false).replacingOccurrences(of: #"/$"#, with: "", options: .regularExpression)])
@@ -79,7 +73,7 @@ final class MediaTests: XCTestCase {
 		(o.path, o.format, o.size, o.width, o.height, o.orientation) = (src.path, MediaFormat.lookup("x.heic"), 1, 400, 300, 6)
 		o.modified = Date()
 
-		let thumbs = Thumbnails(dir: dir.appending(path: "cache"), ffmpeg: nil)
+		let thumbs = Thumbnails(dir: dir.appending(path: "cache"))
 		for (size, w, h) in [("sm", 300, 400), ("tn", 120, 160)] {
 			let got = await thumbs.get(o, RenditionSize.named(size)!)
 			let url = try XCTUnwrap(got)

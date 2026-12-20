@@ -20,13 +20,13 @@ final class ContainerTests: XCTestCase {
 
 	/// The readers agree with ffprobe on the generated samples (Scripts/make-samples.sh).
 	func testSamplesMatchFFprobe() async throws {
-		let prober = Prober()
-		try XCTSkipUnless(prober.available && FileManager.default.fileExists(atPath: samples.path), "no ffprobe or samples")
+		_ = try DevTools.tool("ffprobe")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
 		let names = try FileManager.default.contentsOfDirectory(atPath: samples.path).filter { !["png", "srt"].contains(($0 as NSString).pathExtension) }.sorted()
 		var checked = 0
 		for name in names {
 			let path = samples.appending(path: name).path
-			guard let want = try? await prober.probeWithFFprobe(path) else { continue }
+			guard let want = try? await DevTools.ffprobe(path) else { continue }
 			let got = try MediaProbe.probe(path: path).probeInfo
 			let first: (String?) -> String? = { $0?.split(separator: ",").first.map(String.init) }
 			XCTAssertEqual(first(got.container), first(want.container), name)
@@ -132,7 +132,7 @@ final class ContainerTests: XCTestCase {
 	/// The segments of an HLS session play back to back, and the playlist lists all of them.
 	func testNativeHLSSession() async throws {
 		let source = samples.appending(path: "h264_aac.mkv")
-		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let ffmpeg = try DevTools.ffmpeg()
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
 		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
 		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -155,14 +155,14 @@ final class ContainerTests: XCTestCase {
 
 	/// Every sample file gives the bytes ffprobe finds in each of its streams, however its packets are cut.
 	func testReadersFindAllMediaBytes() async throws {
-		let ffprobe = try XCTUnwrap(Prober().binary, "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let ffprobe = try DevTools.tool("ffprobe")
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
 		for name in ["h264_dts_51.ts", "h264_ac3.m2ts", "mpeg2_ac3.mpg", "mpeg1_mp2.mpg", "divx_ac3.avi", "h264_aac.mp4", "h264_aac_frag.mp4"] {
 			let path = samples.appending(path: name).path
 			let reader = try MediaProbe.reader(path: path)
 			var mine: [Int: Int] = [:]
 			while let p = try reader.next() { mine[p.track, default: 0] += p.data.count }
-			let out = try await Prober.run(ffprobe, ["-v", "error", "-show_entries", "packet=stream_index,size", "-of", "csv=p=0", path], timeout: 60)
+			let out = try await DevTools.run(ffprobe, ["-v", "error", "-show_entries", "packet=stream_index,size", "-of", "csv=p=0", path], timeout: 60)
 			var theirs: [Int: Int] = [:]
 			for line in String(decoding: out, as: UTF8.self).split(separator: "\n") {
 				let f = line.split(separator: ",")
@@ -198,7 +198,7 @@ final class ContainerTests: XCTestCase {
 
 	/// Audio converted by the system codecs plays: the result decodes without complaints and is stereo AAC.
 	func testAACFromSurroundSound() throws {
-		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let ffmpeg = try DevTools.ffmpeg()
 		let source = samples.appending(path: "h264_ac3_51.mkv")
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
 		let converted = try XCTUnwrap(TranscodedSource(inner: try MediaProbe.reader(path: source.path), target: .aac))
@@ -236,7 +236,7 @@ final class ContainerTests: XCTestCase {
 
 	/// The AC-3 encoder writes frames both ffmpeg and the system decoder take, with the level it was given.
 	func testAC3EncoderFromSurroundSound() throws {
-		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let ffmpeg = try DevTools.ffmpeg()
 		let source = samples.appending(path: "h264_eac3_51.mkv")
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
 		let converted = try XCTUnwrap(TranscodedSource(inner: try MediaProbe.reader(path: source.path), target: .ac3))
@@ -261,7 +261,7 @@ final class ContainerTests: XCTestCase {
 
 	/// What the FLAC encoder writes ffmpeg decodes to exactly the samples that went in, for mono and 5.1, and the app's decoder agrees.
 	func testFlacRoundTrip() async throws {
-		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let ffmpeg = try DevTools.ffmpeg()
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
 		for name in ["plain.wav", "h264_ac3_51.mkv"] {
 			let reader = try MediaProbe.reader(path: samples.appending(path: name).path)
@@ -279,7 +279,7 @@ final class ContainerTests: XCTestCase {
 				let q = Int16(max(min((v * 32768).rounded(), 32767), -32768))
 				return [UInt8(truncatingIfNeeded: q), UInt8(truncatingIfNeeded: q >> 8)]
 			})
-			let wav = try await Prober.run(ffmpeg, ["-v", "error", "-i", url.path, "-c:a", "pcm_s16le", "-f", "wav", "-"], timeout: 60)
+			let wav = try await DevTools.run(ffmpeg, ["-v", "error", "-i", url.path, "-c:a", "pcm_s16le", "-f", "wav", "-"], timeout: 60)
 			// The samples start after the "data" chunk header.
 			let marker = try XCTUnwrap(wav.range(of: Data("data".utf8)))
 			XCTAssertEqual(wav.suffix(from: marker.upperBound + 4), wanted, name)
@@ -294,7 +294,7 @@ final class ContainerTests: XCTestCase {
 
 	/// Video converted by VideoToolbox plays: H.264 in 1080p at most, also from HDR and from sources with reordered pictures.
 	func testVideoConversion() throws {
-		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let ffmpeg = try DevTools.ffmpeg()
 		for (name, sdr, frames) in [("h264_aac.mkv", false, 500), ("hevc10_eac3_hdr.mkv", true, 500), ("mpeg2_ac3.mpg", false, 500)] {
 			let source = samples.appending(path: name)
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")

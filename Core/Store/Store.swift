@@ -74,7 +74,7 @@ nonisolated final class Store: Sendable {
 			disc           INTEGER,
 			track          INTEGER,
 			has_art        INTEGER NOT NULL DEFAULT 0,
-			-- technical details from ffprobe; probed: 0 pending, 1 done, 2 failed (retried when the file changes)
+			-- technical details from the container readers; probed: 0 pending, 1 done, 2 failed (retried when the file changes)
 			probed         INTEGER NOT NULL DEFAULT 0,
 			duration_ms    INTEGER,
 			width          INTEGER,

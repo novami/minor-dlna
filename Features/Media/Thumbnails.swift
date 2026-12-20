@@ -31,24 +31,20 @@ nonisolated struct RenditionSize: Sendable, Equatable {
 }
 
 /// JPEG thumbnails and TV-sized photos, generated on first request and cached on disk.
-/// ImageIO decodes HEIC and applies the EXIF orientation; ffmpeg grabs video frames and embedded cover art.
+/// ImageIO decodes HEIC and applies the EXIF orientation; the app's own readers and VideoToolbox grab video frames and cover art.
 nonisolated final class Thumbnails: Sendable {
 	static var defaultDir: URL { AppPaths.caches.appending(path: "thumbs", directoryHint: .isDirectory) }
 
 	static let retryFailedAfter: TimeInterval = 24 * 3600
 
 	let dir: URL
-	let ffmpeg: String?
 	/// Large photos need a lot of memory to decode.
 	private let slots = AsyncSemaphore(2)
 	private let inFlight = Mutex<[String: Task<URL?, Never>]>([:])
 
-	init(dir: URL = Thumbnails.defaultDir, ffmpeg: String? = Thumbnails.findFFmpeg()) {
+	init(dir: URL = Thumbnails.defaultDir) {
 		self.dir = dir
-		self.ffmpeg = ffmpeg
 	}
-
-	static func findFFmpeg() -> String? { FFmpegTools.path("ffmpeg") }
 
 	/// The original is good enough for the TV: a JPEG within 4096 px that needs no rotation.
 	static func servesOriginal(_ o: CatalogObject) -> Bool {
@@ -98,14 +94,12 @@ nonisolated final class Thumbnails: Sendable {
 				defer { try? FileManager.default.removeItem(at: tmp) }
 				if (try? Data(art).write(to: tmp)) != nil, Self.encode(from: tmp, size, to: dst) { return true }
 			}
-			if await frame(path, at: nil, size, to: dst) { return true }
 			return AudioMeta.folderCover((path as NSString).deletingLastPathComponent).map { Self.encode(from: URL(filePath: $0), size, to: dst) } ?? false
 		case .video:
 			// A frame at 10 % skips intros and black opening frames.
 			let at = o.durationMs.map { Double($0) / 10000 } ?? 30
 			if await Task.detached(priority: .utility, operation: { Self.native(path, at: at, size, to: dst) }).value { return true }
-			if await frame(path, at: at, size, to: dst) { return true }
-			return await frame(path, at: 0, size, to: dst)
+			return await Task.detached(priority: .utility, operation: { Self.native(path, at: 0, size, to: dst) }).value
 		}
 	}
 
@@ -116,24 +110,6 @@ nonisolated final class Thumbnails: Sendable {
 		defer { try? FileManager.default.removeItem(at: tmp) }
 		guard FrameGrabber.writeThumbnail(image, width: size.width, height: size.height, to: tmp) else { return false }
 		return rename(tmp.path, dst.path) == 0
-	}
-
-	/// A video frame, or for audio (at nil) the embedded cover.
-	private func frame(_ path: String, at: Double?, _ size: RenditionSize, to dst: URL) async -> Bool {
-		guard let ffmpeg else { return false }
-		let tmp = dst.path + ".tmp.jpg"
-		defer { try? FileManager.default.removeItem(atPath: tmp) }
-		let seek = at.map { ["-ss", String(format: "%.1f", $0)] } ?? []
-		let fit = "scale=w=\(size.width):h=\(size.height):force_original_aspect_ratio=decrease"
-		do {
-			_ = try await Prober.run(ffmpeg, ["-nostdin", "-v", "error"] + seek + ["-i", path, "-map", "0:v:0", "-frames:v", "1", "-vf", fit,
-			                                                                     "-q:v", "4", "-f", "image2", "-y", tmp], timeout: 60)
-		} catch {
-			AppLog.library.debug("thumbnail of \(path, privacy: .private) failed: \(error, privacy: .public)")
-			return false
-		}
-		guard ((try? FileManager.default.attributesOfItem(atPath: tmp)[.size] as? Int) ?? 0) > 0 else { return false }
-		return rename(tmp, dst.path) == 0
 	}
 
 	/// Decodes any image ImageIO knows (HEIC included), rotates it upright, fits the box and writes a JPEG atomically.

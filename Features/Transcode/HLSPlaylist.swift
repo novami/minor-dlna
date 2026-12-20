@@ -1,7 +1,7 @@
 import Foundation
 
 /// Playlists for Safari. iOS aborts every segment download of a bare media playlist; it needs a master
-/// playlist stating bandwidth and codecs, which ffmpeg leaves out for HEVC, so it is built from init.mp4.
+/// playlist stating bandwidth and codecs, which the media playlist does not carry, so it is built from init.mp4.
 nonisolated enum HLSPlaylist {
 	/// A finished playlist or one listing at least 8 seconds, twice the segment length: Safari gives up on an
 	/// empty playlist, and AVFoundation drops a live variant much shorter than three target durations.

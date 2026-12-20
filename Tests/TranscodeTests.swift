@@ -7,13 +7,15 @@ final class TranscodeTests: XCTestCase {
 		let lg = try XCTUnwrap(Profile.named(Profile.detectID("Mozilla/5.0 (Web0S; Linux/SmartTV) webOS"), dts: false))
 		XCTAssertTrue(lg.name == "lg")
 		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "hevc", "eac3")) == .direct)
-		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "truehd", channels: 8)) == Plan(video: .copy, audio: .ac3))
-		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "dts")) == Plan(video: .copy, audio: .aac))
+		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "truehd", channels: 8)) == .direct) // the app cannot decode it
+		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "dts")) == .direct)
 		XCTAssertTrue(Plan.decide(Profile.named("lg", dts: true)!, media("mov,mp4", "h264", "dts")) == .direct)
-		XCTAssertTrue(Plan.decide(lg, media("asf", "h264", "ac3")) == Plan(video: .copy, audio: .copy))
-		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "yuv420p10le", pix: "yuv420p10le")).video == .h264)
-		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "vp9", "wmav2")) == Plan(video: .h264, audio: .aac))
-		XCTAssertTrue(Plan.decide(lg, media("ape", nil, "ape", kind: "x.flac")) == Plan(audio: .flac))
+		XCTAssertTrue(Plan.decide(lg, media("asf", "h264", "ac3")) == .direct) // no reader for ASF packets
+		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "aac", pix: "yuv420p10le")).video == .h264)
+		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "vp9", "wmav2")) == .direct)
+		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "alac")) == Plan(video: .copy, audio: .aac))
+		XCTAssertTrue(Plan.decide(lg, media("ape", nil, "ape", kind: "x.flac")) == .direct)
+		XCTAssertTrue(Plan.decide(lg, media("mov,mp4,m4a", nil, "alac", kind: "x.m4a")) == Plan(audio: .flac))
 		XCTAssertTrue(Plan.decide(lg, media("", nil, nil)) == .direct)
 		XCTAssertTrue(Plan.decide(.generic, media("matroska", "h264", "truehd")) == .direct)
 	}
@@ -53,14 +55,14 @@ final class TranscodeTests: XCTestCase {
 	}
 
 	func testTranscodeForLG() async throws {
-				let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let ffmpeg = try DevTools.ffmpeg()
 		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
 		try FileManager.default.createDirectory(at: dir.appending(path: "Filmy"), withIntermediateDirectories: true)
 		defer { try? FileManager.default.removeItem(at: dir) }
-		// WMA audio in Matroska: LG plays the video but not the audio, so the video is copied and the audio converted.
+		// ALAC audio in Matroska: LG plays the video but not the audio, so the video is copied and the audio converted.
 		do {
-			_ = try await Prober.run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=25", "-f", "lavfi", "-i", "sine=d=6",
-			                                  "-c:v", "h264_videotoolbox", "-g", "25", "-c:a", "wmav2", dir.appending(path: "Filmy/Film (2020).mkv").path], timeout: 60)
+			_ = try await DevTools.run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=25", "-f", "lavfi", "-i", "sine=d=6",
+			                                  "-c:v", "h264_videotoolbox", "-g", "25", "-c:a", "alac", dir.appending(path: "Filmy/Film (2020).mkv").path], timeout: 60)
 		} catch {
 			throw XCTSkip("VideoToolbox cannot encode here (a virtual machine?): \(error)")
 		}
@@ -100,12 +102,12 @@ final class TranscodeTests: XCTestCase {
 
 	/// Copied video and audio are muxed by the app itself, also from a time in the middle.
 	func testNativeRemuxForLG() async throws {
-		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let ffmpeg = try DevTools.ffmpeg()
 		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
 		try FileManager.default.createDirectory(at: dir.appending(path: "Filmy"), withIntermediateDirectories: true)
 		defer { try? FileManager.default.removeItem(at: dir) }
 		do {
-			_ = try await Prober.run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=25", "-f", "lavfi", "-i", "sine=d=6",
+			_ = try await DevTools.run(ffmpeg, ["-v", "error", "-f", "lavfi", "-i", "testsrc=d=6:s=320x240:r=25", "-f", "lavfi", "-i", "sine=d=6",
 			                                  "-c:v", "h264_videotoolbox", "-g", "25", "-c:a", "ac3", dir.appending(path: "Filmy/Film (2020).mkv").path], timeout: 60)
 		} catch {
 			throw XCTSkip("VideoToolbox cannot encode here (a virtual machine?): \(error)")
@@ -150,7 +152,6 @@ final class TranscodeTests: XCTestCase {
 		XCTAssertTrue(StreamInfo.dvCodec("dvh1", [1, 0, 0x10, 0x6D]) == "dvh1.08.13")
 		// Main 10, high tier off, level 5.1
 		XCTAssertTrue(StreamInfo.hevcCodec("hvc1", [1, 0x02, 0x20, 0, 0, 0, 0xB0, 0, 0, 0, 0, 0, 153]) == "hvc1.2.4.L153.B0")
-		XCTAssertTrue(HDR(probe: "color_transfer=unknown\ndv_profile=5\n") == HDR(transfer: "smpte2084", dvProfile: 5))
 
 		let srt = Data("1\r\n00:00:05,000 --> 00:00:08,500\r\nAhoj\r\n\r\n2\r\n00:01:00,000 --> 00:01:02,000\r\nSvěte\r\n".utf8)
 		XCTAssertTrue(Subtitles.vtt(srt, shift: 6) == "WEBVTT\n\n00:00:00.000 --> 00:00:02.500\nAhoj\n\n00:00:54.000 --> 00:00:56.000\nSvěte\n\n")

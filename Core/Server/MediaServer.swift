@@ -143,8 +143,7 @@ actor MediaServer {
 			libraries: libraries.map { l in
 				LibraryStatus(id: l.library.id, items: counts[l.id]?.items ?? 0, probing: counts[l.id]?.probing ?? 0, missingPaths: missing[l.id] ?? [])
 			},
-			scanning: scanner.scanning, transcodes: routes.transcoder.current, clients: routes.profiles.list(),
-			ffmpeg: routes.transcoder.available, ffprobe: scanner.prober.available)
+			scanning: scanner.scanning, transcodes: routes.transcoder.current, clients: routes.profiles.list())
 	}
 
 	/// Applies web access settings without a restart; a new password logs everybody out.

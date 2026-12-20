@@ -6,10 +6,6 @@ nonisolated struct ServerStatus: Sendable, Equatable {
 	var scanning: Bool
 	var transcodes: [TranscodeSession]
 	var clients: [ClientInfo]
-	/// ffmpeg found: transcoding, video thumbnails and cover art work.
-	var ffmpeg: Bool
-	/// ffprobe found: durations, codecs and music tags.
-	var ffprobe: Bool
 }
 
 nonisolated struct LibraryStatus: Sendable, Equatable, Identifiable {
@@ -70,7 +66,7 @@ nonisolated struct ProfileOption: Sendable, Hashable, Identifiable {
 }
 
 nonisolated extension Store {
-	/// Items and items waiting for ffprobe per library row id.
+	/// Items and items waiting to be probed per library row id.
 	func counts() -> [Int64: (items: Int, probing: Int)] {
 		let rows = (try? reader.query("""
 			SELECT library_id, COUNT(*), SUM(probed = 0 AND (mime LIKE 'video/%' OR mime LIKE 'audio/%')) FROM item GROUP BY library_id

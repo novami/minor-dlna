@@ -25,7 +25,7 @@ nonisolated extension WebRoutes {
 			if let denied = guarding(req, .login) { return denied }
 			let q = req.query
 			guard let (o, path, plan) = playable(q["id"], hevc: q["hevc"] == "1") else { return error(.notFound, "Položka už neexistuje.") }
-			if o.videoCodec == "hevc", q["dv"] != "1", transcoder.available, await transcoder.probeHDR(path).isDV5 {
+			if o.videoCodec == "hevc", q["dv"] != "1", await transcoder.probeHDR(path).isDV5 {
 				return error(.unprocessableContent, Self.dv5Unsupported)
 			}
 			let num = o.id.dropFirst()
@@ -125,7 +125,7 @@ nonisolated extension WebRoutes {
 	private func playable(_ id: String?, hevc: Bool) -> (CatalogObject, String, Plan)? {
 		guard let id, case let n = id.first == "I" ? id.dropFirst() : Substring(id), Int64(n) != nil,
 		      let o = catalog.media(n), let path = o.path, let kind = o.format?.kind, kind == .video || kind == .audio else { return nil }
-		return (o, path, transcoder.available ? Plan.decideBrowser(o, hevc: hevc) : .direct)
+		return (o, path, Plan.decideBrowser(o, hevc: hevc))
 	}
 
 	/// Fragmented MP4 over one response, for players that do not take HLS.
@@ -136,22 +136,15 @@ nonisolated extension WebRoutes {
 		if plan.isDirect { return HTTPResponse(status: .found, headers: [.location: DIDL.mediaPath(o)]) }
 		let start = seconds(q["t"])
 		let mime = plan.video == nil ? "audio/mp4" : "video/mp4"
-		// Copied video and audio are cut into fragments by the app itself, anything else goes through ffmpeg.
+		// The app cuts the stream into fragments itself, copying or converting video and audio.
 		let native = [.copy, .h264, .sdr, nil].contains(plan.video) && [.copy, .aac, nil].contains(plan.audio)
 			? await NativeRemux.open(path: path, start: start, kind: .fragmentedMP4, video: plan.video, audio: plan.audio) : nil
-		if native == nil, !transcoder.available { return error(.serviceUnavailable, "Převod není k dispozici.") }
+		guard let native else { return error(.unsupportedMediaType, "Tento formát nelze převést.") }
 		guard let lease = await transcoder.acquire() else { return error(.serviceUnavailable, HLSSessions.errBusy) }
 		let session = TranscodeSession(title: o.title, client: req.remoteIP, plan: "web-" + plan.key)
-		if let native {
-			return HTTPResponse(status: .ok, headers: [.contentType: mime, .cacheControl: "no-store"], body: .stream { [transcoder] writer in
-				try await transcoder.stream(native: native, session: session, lease: lease, to: writer)
-			})
-		}
-		let args = Transcoder.mp4Args(plan, o, path: path, start: start)
-		return HTTPResponse(status: .ok, headers: [.contentType: mime, .cacheControl: "no-store"],
-		                body: .stream { [transcoder] writer in
-		                	try await transcoder.stream(args, session: session, from: start, lease: lease, to: writer)
-		                })
+		return HTTPResponse(status: .ok, headers: [.contentType: mime, .cacheControl: "no-store"], body: .stream { [transcoder] writer in
+			try await transcoder.stream(native: native, session: session, lease: lease, to: writer)
+		})
 	}
 
 	private func seconds(_ v: String?) -> Double {

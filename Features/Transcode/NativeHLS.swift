@@ -1,21 +1,13 @@
 import Foundation
 import Synchronization
 
-/// What fills the folder of an HLS session: ffmpeg or the app's own segmenter.
+/// What fills the folder of an HLS session.
 nonisolated protocol HLSWorker: AnyObject, Sendable {
 	var isRunning: Bool { get }
 	func stop()
 }
 
-nonisolated final class ProcessWorker: HLSWorker, @unchecked Sendable {
-	private let process: Process
-	init(_ process: Process) { self.process = process }
-	var isRunning: Bool { process.isRunning }
-	func stop() { if process.isRunning { process.terminate() } }
-}
-
-/// Cuts a file whose video and audio are copied into fragmented MP4 segments and an EVENT playlist, as ffmpeg's
-/// hls muxer does: init.mp4, s00000.m4s and so on, and index.m3u8 rewritten after every segment.
+/// Cuts a file into fragmented MP4 segments and an EVENT playlist: init.mp4, s00000.m4s and so on, and index.m3u8 rewritten after every segment.
 nonisolated final class NativeHLS: HLSWorker, @unchecked Sendable {
 	private let stopped = Mutex(false)
 	private let ended = Mutex(false)
@@ -23,7 +15,7 @@ nonisolated final class NativeHLS: HLSWorker, @unchecked Sendable {
 	func stop() { stopped.withLock { $0 = true } }
 
 	private static let segment = 4.0
-	/// Like ffmpeg's -readrate 2 with a burst of a minute, so a long film is not converted ahead of the player.
+	/// Twice real time after a burst of a minute, so a long film is not converted ahead of the player.
 	private static let rate = 2.0, burst = 60.0
 
 	/// nil when the app cannot do this file itself.

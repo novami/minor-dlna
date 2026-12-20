@@ -1,6 +1,6 @@
 import Foundation
 
-/// Only files inside the added libraries may be served or handed to ffmpeg. A path is resolved (symlinks, "..")
+/// Only files inside the added libraries may be served or handed to the converters. A path is resolved (symlinks, "..")
 /// before it is compared, so a link or a crafted name cannot lead out of a library.
 nonisolated struct PathGuard: Sendable {
 	/// Resolved library roots.

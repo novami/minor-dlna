@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// What a client plays natively (ffprobe names; containers are the first component of format_name). nil means anything.
+/// What a client plays natively (codec and container names as ffprobe spells them; containers are the first component of format_name). nil means anything.
 nonisolated struct Profile: Sendable, Equatable {
 	var name: String
 	var containers: Set<String>?
