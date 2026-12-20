@@ -9,10 +9,11 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 	private var queue: [Packet] = []
 	private var queueHead = 0
 	private let videoIndex: Int?, audioIndex: Int?
+	private let hevc: Bool
 	private var audioNext: Int64?
 	private var rate = 48_000
 
-	/// Reads ahead to the parameter sets and the first ADTS header; throws when the codecs cannot be carried (HEVC from MPEG-TS).
+	/// Reads ahead to the parameter sets and the first ADTS header; throws when the codecs cannot be carried.
 	init(inner: PacketSource) throws {
 		self.inner = inner
 		var f = inner.file
@@ -20,20 +21,28 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 		var sps: [UInt8]?, pps: [UInt8]?, asc: [UInt8]?
 		let v = f.firstVideo.flatMap { f.tracks[$0].inTransportForm ? $0 : nil }
 		let a = f.firstAudio.flatMap { f.tracks[$0].inTransportForm ? $0 : nil }
-		if let v, f.tracks[v].codec != "h264" { throw ContainerError.unsupported }
+		if let v, f.tracks[v].codec != "h264", f.tracks[v].codec != "hevc" { throw ContainerError.unsupported }
+		let hevc = v.map { f.tracks[$0].codec == "hevc" } ?? false
+		var vps: [UInt8]?
 		if let a, f.tracks[a].codec != "aac" { throw ContainerError.unsupported }
-		while (v != nil && (sps == nil || pps == nil)) || (a != nil && asc == nil), seen.count < 400, let p = try inner.next() {
+		while (v != nil && (sps == nil || pps == nil || (hevc && vps == nil))) || (a != nil && asc == nil), seen.count < 400, let p = try inner.next() {
 			seen.append(p)
 			if p.track == v {
-				sps = sps ?? ElementaryParams.nalUnits(p.data, hevc: false, type: 7, limit: 1 << 16).first
-				pps = pps ?? ElementaryParams.nalUnits(p.data, hevc: false, type: 8, limit: 1 << 16).first
+				vps = vps ?? ElementaryParams.nalUnits(p.data, hevc: true, type: 32, limit: 1 << 16).first
+				sps = sps ?? ElementaryParams.nalUnits(p.data, hevc: hevc, type: hevc ? 33 : 7, limit: 1 << 16).first
+				pps = pps ?? ElementaryParams.nalUnits(p.data, hevc: hevc, type: hevc ? 34 : 8, limit: 1 << 16).first
 			} else if p.track == a, p.data.count > 7 {
 				asc = Self.specificConfig(p.data)
 			}
 		}
 		if let v {
 			guard let sps, let pps, sps.count > 3 else { throw ContainerError.unsupported }
-			f.tracks[v].codecPrivate = [1, sps[1], sps[2], sps[3], 0xFF, 0xE1, UInt8(sps.count >> 8), UInt8(sps.count & 0xFF)] + sps + [1, UInt8(pps.count >> 8), UInt8(pps.count & 0xFF)] + pps
+			if hevc {
+				guard let vps, let config = Self.hvcC(vps: vps, sps: sps, pps: pps) else { throw ContainerError.unsupported }
+				f.tracks[v].codecPrivate = config
+			} else {
+				f.tracks[v].codecPrivate = [1, sps[1], sps[2], sps[3], 0xFF, 0xE1, UInt8(sps.count >> 8), UInt8(sps.count & 0xFF)] + sps + [1, UInt8(pps.count >> 8), UInt8(pps.count & 0xFF)] + pps
+			}
 			f.tracks[v].inTransportForm = false
 		}
 		if let a {
@@ -46,6 +55,42 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 		replay = seen
 		videoIndex = v
 		audioIndex = a
+		self.hevc = hevc
+	}
+
+	/// The HEVC decoder configuration record from the parameter sets of the stream.
+	private static func hvcC(vps: [UInt8], sps: [UInt8], pps: [UInt8]) -> [UInt8]? {
+		guard sps.count > 16 else { return nil }
+		var r = BitReader(nal: Array(sps.dropFirst(2)))
+		_ = r.bits(4)
+		let subLayers = r.bits(3), nested = r.bits(1)
+		var general: [UInt8] = []
+		for _ in 0..<12 { general.append(UInt8(r.bits(8))) }
+		var profilePresent: [Bool] = [], levelPresent: [Bool] = []
+		for _ in 0..<subLayers {
+			profilePresent.append(r.bits(1) == 1)
+			levelPresent.append(r.bits(1) == 1)
+		}
+		if subLayers > 0 { for _ in subLayers..<8 { _ = r.bits(2) } }
+		for i in 0..<subLayers {
+			if profilePresent[i] { for _ in 0..<11 { _ = r.bits(8) } }
+			if levelPresent[i] { _ = r.bits(8) }
+		}
+		_ = r.ue()
+		let chroma = r.ue()
+		if chroma == 3 { _ = r.bits(1) }
+		_ = r.ue()
+		_ = r.ue()
+		if r.bits(1) == 1 { for _ in 0..<4 { _ = r.ue() } }
+		let luma = r.ue(), chromaDepth = r.ue()
+		guard chroma <= 3, luma <= 8, chromaDepth <= 8 else { return nil }
+		var out: [UInt8] = [1] + general
+		out += [0xF0, 0, 0xFC, UInt8(0xFC | chroma), UInt8(0xF8 | luma), UInt8(0xF8 | chromaDepth), 0, 0]
+		out += [UInt8(min(subLayers + 1, 7) << 3 | nested << 2 | 3), 3]
+		for (type, nal) in [(32, vps), (33, sps), (34, pps)] {
+			out += [UInt8(0x80 | type), 0, 1, UInt8(nal.count >> 8), UInt8(nal.count & 0xFF)] + nal
+		}
+		return out
 	}
 
 	private static func specificConfig(_ b: [UInt8]) -> [UInt8]? {
@@ -78,7 +123,7 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 				return nil
 			}
 			if p.track == videoIndex {
-				if let converted = Self.lengthPrefixed(p.data) {
+				if let converted = Self.lengthPrefixed(p.data, hevc: hevc) {
 					var q = p
 					q.data = converted
 					return q
@@ -92,14 +137,19 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 	}
 
 	/// Annex B units as length-prefixed NAL units, without the parameter sets and delimiters a sample entry holds.
-	private static func lengthPrefixed(_ b: [UInt8]) -> [UInt8]? {
+	private static func lengthPrefixed(_ b: [UInt8], hevc: Bool) -> [UInt8]? {
 		var out: [UInt8] = []
 		var i = 0, start: Int?
 		func add(_ s: Int, _ e: Int) {
 			var end = e
 			while end > s, b[end - 1] == 0 { end -= 1 }
-			let type = b[s] & 0x1F
-			guard end > s, type != 9, type != 7, type != 8 else { return }
+			guard end > s else { return }
+			if hevc {
+				guard !(32...35).contains(Int(b[s] >> 1) & 0x3F) else { return }
+			} else {
+				let type = b[s] & 0x1F
+				guard type != 9, type != 7, type != 8 else { return }
+			}
 			out += [UInt8((end - s) >> 24 & 0xFF), UInt8((end - s) >> 16 & 0xFF), UInt8((end - s) >> 8 & 0xFF), UInt8((end - s) & 0xFF)] + b[s..<end]
 		}
 		while i + 2 < b.count {

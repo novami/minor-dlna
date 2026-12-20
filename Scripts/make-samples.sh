@@ -58,6 +58,7 @@ make av1_aac.mp4 -f lavfi -i "$V" -f lavfi -i "$A" -c:v libsvtav1 -preset 12 -c:
 make msmpeg4_mp3.avi -f lavfi -i "$V" -f lavfi -i "$A" -c:v msmpeg4 -b:v 3M -c:a libmp3lame -b:a 128k -shortest
 
 make hevc_eac3_51.ts -f lavfi -i "$V" -f lavfi -i "$A" -c:v libx265 -preset ultrafast -x265-params log-level=error -c:a eac3 -b:a 640k -ac 6 -shortest
+make hevc_aac.ts -f lavfi -i "$V" -f lavfi -i "$A" -c:v libx265 -preset ultrafast -x265-params log-level=error:keyint=50 -c:a aac -b:a 192k -shortest
 make mpeg2_mp2.ts -f lavfi -i "$V" -f lavfi -i "$A" -c:v mpeg2video -b:v 8M -c:a mp2 -b:a 256k -shortest
 make h264_aac.ts -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a aac -b:a 192k -shortest
 make h264_dts_51.ts -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a dca -strict -2 -b:a 1509k -ac 6 -shortest

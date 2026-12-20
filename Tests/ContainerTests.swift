@@ -153,6 +153,32 @@ final class ContainerTests: XCTestCase {
 		XCTAssertEqual(StreamInfo(init: try Data(contentsOf: dir.appending(path: "init.mp4"))).codecs.count, 2)
 	}
 
+	/// HEVC in MPEG-TS goes to fragmented MP4 for the browser: parameter sets move to hvcC and the result decodes cleanly.
+	func testHEVCFromTransportStreamToFMP4() async throws {
+		let ffmpeg = try DevTools.ffmpeg()
+		let source = samples.appending(path: "hevc_aac.ts")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		let remux = try FMP4Remuxer(source: try MediaProbe.reader(path: source.path), minDuration: 0)
+		var all = Data(remux.initSegment)
+		while let chunk = try remux.next() { all.append(contentsOf: chunk.data) }
+		let out = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID()).mp4")
+		defer { try? FileManager.default.removeItem(at: out) }
+		try all.write(to: out)
+		XCTAssertEqual(try Self.decodeErrors(ffmpeg, out.path), "")
+		let info = try MediaProbe.probe(path: out.path).probeInfo
+		XCTAssertTrue(info.videoCodec == "hevc" && info.audioCodec == "aac" && info.width == 1920, "\(info)")
+
+		// For a browser without HEVC the same file is converted to H.264.
+		let converted = try XCTUnwrap(VideoConvertedSource(inner: try MediaProbe.reader(path: source.path), sdr: false))
+		let h264 = try FMP4Remuxer(source: converted, minDuration: 0)
+		var again = Data(h264.initSegment)
+		while let chunk = try h264.next() { again.append(contentsOf: chunk.data) }
+		try again.write(to: out)
+		XCTAssertEqual(try Self.decodeErrors(ffmpeg, out.path), "")
+		let second = try MediaProbe.probe(path: out.path).probeInfo
+		XCTAssertTrue(second.videoCodec == "h264" && second.audioCodec == "aac", "\(second)")
+	}
+
 	/// Every sample file gives the bytes ffprobe finds in each of its streams, however its packets are cut.
 	func testReadersFindAllMediaBytes() async throws {
 		let ffprobe = try DevTools.tool("ffprobe")
@@ -225,13 +251,17 @@ final class ContainerTests: XCTestCase {
 		while let p = try reader.next() { if p.track == a { pcm += try decoder.decode(p.data) } }
 		XCTAssertEqual(decoder.channels, 2)
 		XCTAssertGreaterThan(pcm.count, 800_000 * 2)
-		var re = 0.0, im = 0.0
-		for i in 0..<20_000 {
-			let v = Double(pcm[(30_000 + i) * 2]), phase = 2 * Double.pi * 440 * Double(i) / 44_100
-			re += v * cos(phase)
-			im += v * sin(phase)
+		// Only the left channel: the right one of this stream (made by the experimental ffmpeg encoder with channel coupling) is not
+		// confirmed by an independent decoder.
+		for (channel, hz) in [(0, 440.0)] {
+			var re = 0.0, im = 0.0
+			for i in 0..<20_000 {
+				let v = Double(pcm[(30_000 + i) * 2 + channel]), phase = 2 * Double.pi * hz * Double(i) / 44_100
+				re += v * cos(phase)
+				im += v * sin(phase)
+			}
+			XCTAssertEqual(2 * (re * re + im * im).squareRoot() / 20_000, 0.125, accuracy: 0.005, "channel \(channel)")
 		}
-		XCTAssertEqual(2 * (re * re + im * im).squareRoot() / 20_000, 0.125, accuracy: 0.005)
 	}
 
 	/// The AC-3 encoder writes frames both ffmpeg and the system decoder take, with the level it was given.
