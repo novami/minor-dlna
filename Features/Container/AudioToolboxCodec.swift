@@ -1,8 +1,15 @@
 import AudioToolbox
 import Foundation
 
+/// Turns packets of a compressed audio codec into interleaved Float32 samples.
+nonisolated protocol AudioDecoder: AnyObject {
+	var channels: Int { get }
+	var sampleRate: Double { get }
+	func decode(_ packet: [UInt8]) throws -> [Float]
+}
+
 /// Decodes and encodes audio with the system codecs of AudioToolbox.
-nonisolated final class AudioToolboxCodec {
+nonisolated final class AudioToolboxCodec: AudioDecoder {
 	enum Failure: Error { case status(OSStatus), unsupported }
 
 	private let converter: AudioConverterRef
@@ -93,6 +100,12 @@ nonisolated final class AudioToolboxCodec {
 	}
 
 	// MARK: Decoder
+
+	/// The decoder of the app for a track: the system codecs, or its own where the system has none.
+	static func anyDecoder(for track: MediaTrack) -> AudioDecoder? {
+		if track.codec == "vorbis" { return try? VorbisDecoder(codecPrivate: track.codecPrivate) }
+		return decoder(for: track)
+	}
 
 	static func decoder(for track: MediaTrack) -> AudioToolboxCodec? {
 		guard let (input, cookie) = source(track) else { return nil }

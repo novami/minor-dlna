@@ -5,7 +5,7 @@ nonisolated final class AudioTranscoder {
 	enum Target { case aac }
 
 	let output: MediaTrack
-	private let decoder: AudioToolboxCodec
+	private let decoder: AudioDecoder
 	private let encoder: AudioToolboxCodec
 	private let channelsIn: Int
 	private let channelsOut: Int
@@ -17,7 +17,7 @@ nonisolated final class AudioTranscoder {
 
 	/// nil when the input cannot be decoded or the target not encoded by the system codecs.
 	init?(input: MediaTrack, target: Target) {
-		guard let dec = AudioToolboxCodec.decoder(for: input) else { return nil }
+		guard let dec = AudioToolboxCodec.anyDecoder(for: input) else { return nil }
 		let rate = dec.sampleRate, channelsIn = dec.channels
 		// AAC for web players and TVs is stereo.
 		let channelsOut = 2

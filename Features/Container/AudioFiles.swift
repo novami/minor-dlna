@@ -144,7 +144,7 @@ nonisolated enum AudioFiles {
 		var cur: [UInt8] = []
 		var p: Int64 = 0
 		var pages = 0
-		while packets.count < 2, pages < 64 {
+		while packets.count < 3, pages < 64 {
 			pages += 1
 			let h = try src.read(p, 27)
 			guard h.count == 27, h[0] == 0x4F, h[1] == 0x67, h[2] == 0x67, h[3] == 0x53 else { break }
@@ -169,12 +169,18 @@ nonisolated enum AudioFiles {
 		var rate = 48000, preskip = 0
 		if id.count >= 30, id.starts(with: [0x01] + Array("vorbis".utf8)) {
 			track.codec = "vorbis"
+			if packets.count > 2 {
+				// The decoder wants all three headers, in Xiph lacing as Matroska stores them.
+				func lace(_ n: Int) -> [UInt8] { [UInt8](repeating: 255, count: n / 255) + [UInt8(n % 255)] }
+				track.codecPrivate = [2] + lace(packets[0].count) + lace(packets[1].count) + packets[0] + packets[1] + packets[2]
+			}
 			track.channels = Int(id[11])
 			rate = Int(Array(id[12..<16].reversed()).bigEndian)
 			track.sampleRate = rate
 			if packets.count > 1, packets[1].count > 7 { vorbisComments(Array(packets[1].dropFirst(7)), into: &file.tags, picture: &picture) }
 		} else if id.count >= 19, id.starts(with: Array("OpusHead".utf8)) {
 			track.codec = "opus"
+			track.codecPrivate = id
 			track.channels = Int(id[9])
 			preskip = Int(id[10]) | Int(id[11]) << 8
 			track.sampleRate = 48000

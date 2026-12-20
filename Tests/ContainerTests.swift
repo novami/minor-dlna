@@ -212,4 +212,24 @@ final class ContainerTests: XCTestCase {
 		XCTAssertTrue(info.audioCodec == "aac" && info.channels == 2 && info.videoCodec == "h264")
 		XCTAssertEqual(Double(info.durationMs ?? 0), 20000, accuracy: 150)
 	}
+
+	/// Vorbis from Matroska decodes with the app's own decoder: the left channel is the tone the file was made from.
+	func testVorbisDecoder() throws {
+		let source = samples.appending(path: "h264_vorbis.mkv")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		let reader = try MediaProbe.reader(path: source.path)
+		let a = try XCTUnwrap(reader.file.firstAudio)
+		let decoder = try XCTUnwrap(AudioToolboxCodec.anyDecoder(for: reader.file.tracks[a]))
+		var pcm: [Float] = []
+		while let p = try reader.next() { if p.track == a { pcm += try decoder.decode(p.data) } }
+		XCTAssertEqual(decoder.channels, 2)
+		XCTAssertGreaterThan(pcm.count, 800_000 * 2)
+		var re = 0.0, im = 0.0
+		for i in 0..<20_000 {
+			let v = Double(pcm[(30_000 + i) * 2]), phase = 2 * Double.pi * 440 * Double(i) / 44_100
+			re += v * cos(phase)
+			im += v * sin(phase)
+		}
+		XCTAssertEqual(2 * (re * re + im * im).squareRoot() / 20_000, 0.125, accuracy: 0.005)
+	}
 }

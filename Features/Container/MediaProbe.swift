@@ -31,6 +31,7 @@ nonisolated enum MediaProbe {
 		if Matroska.sniff(head) { return try MatroskaReader(path: path) }
 		if MP4.sniff(head) { return try MP4Reader.open(path: path) }
 		if LegacyContainers.sniffAVI(head) { return try AVIReader.open(path: path) }
+		if AudioFiles.sniffOgg(head) { return try OggReader(path: path) }
 		if MPEGTS.sniff(head) { return try TSReader(path: path) }
 		if LegacyContainers.sniffPS(head) { return try PSReader(path: path) }
 		throw ContainerError.unsupported
