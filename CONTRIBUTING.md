@@ -1,7 +1,7 @@
 # Contributing
 
-- Build and tests: `xcodebuild test -scheme MinorDLNA -destination 'platform=macOS,arch=arm64'` (the first run builds ffmpeg through `Scripts/build-ffmpeg.sh`). Style is enforced by `swiftlint lint --strict` (configuration in `.swiftlint.yml`, CI runs it with `--strict`).
-- The target platform is macOS 26+ on Apple Silicon. Swift 6 with strict concurrency and `MainActor` as the default isolation. Network and data code belongs in `Core/` and `Features/` and is `nonisolated` or an actor. External libraries only by agreement. `minor-swift-core` and the bundled ffmpeg (LGPL build only) are allowed.
+- Build and tests: `xcodebuild test -scheme MinorDLNA -destination 'platform=macOS,arch=arm64'`. Style is enforced by `swiftlint lint --strict` (configuration in `.swiftlint.yml`, CI runs it with `--strict`).
+- The target platform is macOS 26+ on Apple Silicon. Swift 6 with strict concurrency and `MainActor` as the default isolation. Network and data code belongs in `Core/` and `Features/` and is `nonisolated` or an actor. External libraries only by agreement. Only `minor-swift-core` is allowed: media is handled by the app's own code and the system frameworks.
 - Indent with tabs (`.editorconfig`). Keep comments short and only where the code is not enough. Cover new behavior with a small test in `Tests/` (XCTest).
 - Commit messages: lowercase, past tense, one logical change.
 - A pull request runs CI (`.github/workflows/ci.yml`): `lint / swiftlint` and `test / xctest` from minor-swift-core. Tests of own branches run only after the merge to `main`, so run the whole suite before every push. A release needs passed tests of its commit.

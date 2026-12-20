@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- ffmpeg is gone. Probing, remuxing (MKV, MP4, MPEG-TS, AVI, MPEG-PS to MPEG-TS and fragmented MP4), audio and video conversion and thumbnails run on the app's own code and the system codecs (AudioToolbox, VideoToolbox). The app is smaller, has no LGPL component and starts conversion faster with less CPU and memory.
+- Own AC-3, FLAC and Vorbis support; HDR is mapped to SDR when it has to be converted.
+- Not converted any more (the original is offered for direct play instead): DTS, TrueHD and WMA audio, DivX/Xvid, WMV/VC-1 and VP9/AV1 without hardware decoding, Dolby Vision profile 5, HEVC in MPEG-TS for the web player.
+
 ## 1.2.0
 
 - The app ships a third-party license file, linked from the About window, and each release has the FFmpeg source archive attached.

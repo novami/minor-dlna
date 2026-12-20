@@ -27,5 +27,3 @@ jobs:
     uses: novami/minor-swift-core/.github/workflows/app-test.yml@5a1e774aa5158efc8cf0d238b22256663843f2c3 # main, after 0.2.0
     with:
       scheme: MinorDLNA
-      cache-path: build/ffmpeg/out
-      cache-key-files: Scripts/build-ffmpeg.sh
