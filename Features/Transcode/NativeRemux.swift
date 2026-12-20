@@ -112,7 +112,7 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 }
 
 extension Transcoder {
-	/// Sends the stream to the client like stream(_:) does for ffmpeg, with the same slot and overview entry.
+	/// Sends the stream to the client like the other streams, with the same slot and overview entry.
 	func stream(native: NativeRemux, session: TranscodeSession, lease: Lease, to writer: BodyWriter) async throws {
 		let title = "\(session.title) [\(session.plan) from \(Int(native.start)) s to \(session.client)]"
 		track(session)

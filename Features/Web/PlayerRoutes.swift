@@ -3,7 +3,7 @@ import Foundation
 /// The web player: files the browser plays are served directly, others as fragmented MP4 (HLS in Safari)
 /// started at a given time. Seeking in a converted stream restarts it from the new time.
 nonisolated extension WebRoutes {
-	/// No conversion keeps the colours of Dolby Vision profile 5 without libplacebo, which the bundled ffmpeg lacks.
+	/// No conversion keeps the colours of Dolby Vision profile 5 that the app cannot map to SDR.
 	static let dv5Unsupported = "Video je v Dolby Vision profilu 5, který tento prohlížeč neumí. Přehrajte ho na televizi."
 
 	struct PlayInfo: Encodable {
