@@ -45,7 +45,6 @@ nonisolated struct Plan: Sendable, Equatable {
 	private static let tsAudio: Set<String> = ["aac", "ac3", "eac3", "mp3", "mp2", "dts"]
 
 	/// What the app itself can decode: the system codecs for video and audio, and its own decoders for Vorbis and FLAC.
-	private static let decodableVideo: Set<String> = ["h264", "hevc", "mpeg2video", "mpeg1video", "h263", "mjpeg", "prores"]
 	private static let decodableAudio: Set<String> = ["aac", "ac3", "eac3", "mp3", "mp2", "mp1", "flac", "alac", "opus", "vorbis"]
 	/// Video that fits MPEG-TS and fragmented MP4 as it is.
 	private static let copyableVideo: Set<String> = ["h264", "hevc", "mpeg2video", "mpeg1video"]
@@ -62,7 +61,7 @@ nonisolated struct Plan: Sendable, Equatable {
 		let decodes = ac.hasPrefix("pcm_") || decodableAudio.contains(ac)
 		switch plan.video {
 		case .copy where !copyableVideo.contains(vc): return .direct
-		case .h264 where !decodableVideo.contains(vc), .sdr where !decodableVideo.contains(vc): return .direct
+		case .h264 where !DecoderFormats.decodes(vc), .sdr where !DecoderFormats.decodes(vc): return .direct
 		default: break
 		}
 		switch plan.audio {

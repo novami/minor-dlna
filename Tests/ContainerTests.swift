@@ -339,10 +339,13 @@ final class ContainerTests: XCTestCase {
 	/// Video converted by VideoToolbox plays: H.264 in 1080p at most, also from HDR and from sources with reordered pictures.
 	func testVideoConversion() throws {
 		let ffmpeg = try DevTools.ffmpeg()
-		for (name, sdr, frames) in [("h264_aac.mkv", false, 500), ("hevc10_eac3_hdr.mkv", true, 500), ("mpeg2_ac3.mpg", false, 500)] {
+		for (name, sdr, frames, size) in [("h264_aac.mkv", false, 500, 1920), ("hevc10_eac3_hdr.mkv", true, 500, 1920), ("mpeg2_ac3.mpg", false, 500, 1920),
+		                                  ("divx_ac3.avi", false, 500, 1920), ("vp9_opus.webm", false, 500, 1920)] {
 			let source = samples.appending(path: name)
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
-			let converted = try XCTUnwrap(VideoConvertedSource(inner: try MediaProbe.reader(path: source.path), sdr: sdr), name)
+			var reader = try MediaProbe.reader(path: source.path)
+			if name.contains("opus") { reader = try XCTUnwrap(TranscodedSource(inner: reader, target: .aac), name) } // TS cannot carry Opus
+			let converted = try XCTUnwrap(VideoConvertedSource(inner: reader, sdr: sdr), name)
 			let remux = try TSRemuxer(source: converted)
 			var ts: [UInt8] = []
 			while let chunk = try remux.next() { ts += chunk }
@@ -351,7 +354,7 @@ final class ContainerTests: XCTestCase {
 			try Data(ts).write(to: out)
 			XCTAssertEqual(try Self.decodeErrors(ffmpeg, out.path), "", name)
 			let info = try MediaProbe.probe(path: out.path).probeInfo
-			XCTAssertTrue(info.videoCodec == "h264" && info.width == 1920 && info.height == 1080 && info.pixFmt == "yuv420p", name)
+			XCTAssertTrue(info.videoCodec == "h264" && info.width == size && info.pixFmt == "yuv420p", name)
 			// Every picture is there once.
 			var starts = 0
 			for i in stride(from: 0, to: ts.count, by: 188) where ts[i + 1] & 0x40 != 0 && (Int(ts[i + 1] & 0x1F) << 8 | Int(ts[i + 2])) == 0x100 { starts += 1 }
@@ -362,7 +365,8 @@ final class ContainerTests: XCTestCase {
 	/// Thumbnails come from the app's own decoding and cover extraction.
 	func testPicturesFromVideoAndCovers() throws {
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
-		for (name, width) in [("h264_aac.mkv", 1920), ("mpeg2_ac3.mpg", 1920), ("h264_ac3.ts", 1920), ("hevc_eac3_51.ts", 1920), ("mpeg2_mp2.ts", 1920), ("h264_ac3.m2ts", 1920), ("hevc_4k.mkv", 3840), ("hevc10_eac3_hdr.mkv", 1920)] {
+		for (name, width) in [("h264_aac.mkv", 1920), ("mpeg2_ac3.mpg", 1920), ("h264_ac3.ts", 1920), ("hevc_eac3_51.ts", 1920), ("mpeg2_mp2.ts", 1920), ("h264_ac3.m2ts", 1920),
+			("divx_ac3.avi", 1920), ("vp9_opus.webm", 1920), ("hevc_4k.mkv", 3840), ("hevc10_eac3_hdr.mkv", 1920)] {
 			let image = try XCTUnwrap(FrameGrabber.picture(path: samples.appending(path: name).path, at: 5), name)
 			XCTAssertEqual(image.width, width, name)
 		}

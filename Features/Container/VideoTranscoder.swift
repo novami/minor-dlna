@@ -31,17 +31,20 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 	private let outWidth: Int, outHeight: Int
 	private let trackIndex: Int
 	private let annexB: Bool
+	/// MPEG-4 and VP9 without a setup record: the decoder is made from the first picture.
+	private let needsSample: Bool
 	private var avcC: [UInt8] = []
 	private var firstDuration: Int64 = 3600
 	private var encodedCount = 0
 
 	/// nil for codecs VideoToolbox does not decode.
 	init?(input: MediaTrack, trackIndex: Int, sdr: Bool) {
-		guard ["h264", "hevc", "mpeg2video", "mpeg1video", "h263", "mjpeg", "prores"].contains(input.codec), let w = input.width, let h = input.height, w > 0, h > 0 else { return nil }
+		guard DecoderFormats.decodes(input.codec), let w = input.width, let h = input.height, w > 0, h > 0 else { return nil }
 		self.input = input
 		self.sdr = sdr
 		self.trackIndex = trackIndex
 		annexB = input.inTransportForm && (input.codec == "h264" || input.codec == "hevc")
+		needsSample = !annexB && DecoderFormats.needsSample(input)
 		// At most 1080p, even sizes.
 		let scale = min(1.0, 1920.0 / Double(w))
 		outWidth = (Int(Double(w) * scale) + 1) & ~1
@@ -54,9 +57,9 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 		t.language = input.language
 		t.title = input.title
 		output = t
-		if !annexB, !makeFormat(parameterSets: nil) { return nil }
+		if !annexB, !needsSample, !makeFormat(parameterSets: nil) { return nil }
 		guard makeTransfer(), makeEncoder(), warmUp() else { return nil }
-		if !annexB, !makeDecoder() { return nil }
+		if !annexB, !needsSample, !makeDecoder() { return nil }
 		var seen = output
 		seen.codecPrivate = avcC
 		output = seen
@@ -89,17 +92,9 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 					allocator: nil, parameterSetCount: sets.count, parameterSetPointers: pointers, parameterSetSizes: sizes,
 					nalUnitHeaderLength: 4, extensions: nil, formatDescriptionOut: &fd)
 		} else {
-			let codec: CMVideoCodecType = [
-				"h264": kCMVideoCodecType_H264, "hevc": kCMVideoCodecType_HEVC, "mpeg2video": kCMVideoCodecType_MPEG2Video, "mpeg1video": kCMVideoCodecType_MPEG1Video,
-				"h263": kCMVideoCodecType_H263, "mjpeg": kCMVideoCodecType_JPEG, "prores": kCMVideoCodecType_AppleProRes422,
-			][input.codec] ?? 0
-			var extensions: CFDictionary?
-			if !input.codecPrivate.isEmpty, input.codec == "h264" || input.codec == "hevc" {
-				let key = input.codec == "h264" ? "avcC" : "hvcC"
-				let atoms = [key: Data(input.codecPrivate)] as CFDictionary
-				extensions = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: atoms] as CFDictionary
-			}
-			status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: codec, width: Int32(input.width ?? 0), height: Int32(input.height ?? 0), extensions: extensions, formatDescriptionOut: &fd)
+			guard let description = DecoderFormats.description(input) else { return false }
+			fd = description
+			status = noErr
 		}
 		guard status == noErr, let fd else { return false }
 		format = fd
@@ -181,6 +176,11 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 		if annexB {
 			guard let converted = try annexBToLengthPrefixed(p.data) else { return [] }
 			data = converted
+		}
+		if needsSample, decoder == nil {
+			guard let description = DecoderFormats.description(input, sample: p.data) else { return [] }
+			format = description
+			guard makeDecoder() else { throw Failure.unsupported }
 		}
 		try decode(data, p, scale: scale)
 		return drain()

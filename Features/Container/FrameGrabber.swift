@@ -18,15 +18,25 @@ nonisolated enum FrameGrabber {
 			reader = wrapped
 		}
 		let track = reader.file.tracks[v]
-		guard let format = formatDescription(track) else { return nil }
 		_ = try? reader.seek(to: seconds)
+		var pending: [Packet] = []
+		var format = DecoderFormats.needsSample(track) ? nil : DecoderFormats.description(track)
+		if format == nil, DecoderFormats.needsSample(track) {
+			// The setup is in the first picture of the stream.
+			while pending.count < 60, let p = try? reader.next() {
+				guard p.track == v else { continue }
+				pending.append(p)
+				if let fd = DecoderFormats.description(track, sample: p.data) { format = fd; break }
+			}
+		}
+		guard let format else { return nil }
 		var session: VTDecompressionSession?
 		guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: nil,
 		                                   outputCallback: nil, decompressionSessionOut: &session) == noErr, let session else { return nil }
 		defer { VTDecompressionSessionInvalidate(session) }
 		let found = Mutex<[Decoded]>([])
 		var fed = 0
-		while found.withLock({ $0.isEmpty }), fed < 120, let p = try? reader.next() {
+		while found.withLock({ $0.isEmpty }), fed < 120, let p = pending.isEmpty ? try? reader.next() : pending.removeFirst() {
 			guard p.track == v, let sample = sampleBuffer(p, track: track, format: format) else { continue }
 			fed += 1
 			VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, _, image, _, _ in
@@ -58,24 +68,6 @@ nonisolated enum FrameGrabber {
 	}
 
 	private struct Decoded: @unchecked Sendable { var image: CVImageBuffer }
-
-	private static func formatDescription(_ t: MediaTrack) -> CMVideoFormatDescription? {
-		let codec: [String: CMVideoCodecType] = [
-			"h264": kCMVideoCodecType_H264, "hevc": kCMVideoCodecType_HEVC, "mpeg2video": kCMVideoCodecType_MPEG2Video,
-			"mpeg1video": kCMVideoCodecType_MPEG1Video, "h263": kCMVideoCodecType_H263, "mjpeg": kCMVideoCodecType_JPEG, "prores": kCMVideoCodecType_AppleProRes422,
-		]
-		guard let type = codec[t.codec], let w = t.width, let h = t.height else { return nil }
-		var extensions: CFDictionary?
-		if !t.codecPrivate.isEmpty, t.codec == "h264" || t.codec == "hevc" {
-			let atoms = [t.codec == "h264" ? "avcC" : "hvcC": Data(t.codecPrivate)] as CFDictionary
-			extensions = [kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: atoms] as CFDictionary
-		} else if t.codec == "h264" || t.codec == "hevc" {
-			return nil
-		}
-		var fd: CMVideoFormatDescription?
-		guard CMVideoFormatDescriptionCreate(allocator: nil, codecType: type, width: Int32(w), height: Int32(h), extensions: extensions, formatDescriptionOut: &fd) == noErr else { return nil }
-		return fd
-	}
 
 	private static func sampleBuffer(_ p: Packet, track: MediaTrack, format: CMVideoFormatDescription) -> CMSampleBuffer? {
 		var block: CMBlockBuffer?
