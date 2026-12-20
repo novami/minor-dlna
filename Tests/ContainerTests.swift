@@ -251,9 +251,7 @@ final class ContainerTests: XCTestCase {
 		while let p = try reader.next() { if p.track == a { pcm += try decoder.decode(p.data) } }
 		XCTAssertEqual(decoder.channels, 2)
 		XCTAssertGreaterThan(pcm.count, 800_000 * 2)
-		// Only the left channel: the right one of this stream (made by the experimental ffmpeg encoder with channel coupling) is not
-		// confirmed by an independent decoder.
-		for (channel, hz) in [(0, 440.0)] {
+		for (channel, hz) in [(0, 440.0), (1, 660.0)] {
 			var re = 0.0, im = 0.0
 			for i in 0..<20_000 {
 				let v = Double(pcm[(30_000 + i) * 2 + channel]), phase = 2 * Double.pi * hz * Double(i) / 44_100
