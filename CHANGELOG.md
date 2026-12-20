@@ -5,8 +5,8 @@
 - ffmpeg is gone. Probing, remuxing (MKV, MP4, MPEG-TS, AVI, MPEG-PS to MPEG-TS and fragmented MP4), audio and video conversion and thumbnails run on the app's own code and the system codecs (AudioToolbox, VideoToolbox). The app is smaller, has no LGPL component and starts conversion faster with less CPU and memory.
 - Own AC-3, FLAC and Vorbis support; HDR is mapped to SDR when it has to be converted.
 - DTS (core) is converted for TVs that do not decode it, when it does not use ADPCM prediction, whose coefficient tables are not in the public specification. High frequency subbands coded with vector quantization are left silent for the same reason.
-- MPEG-4 Part 2 without B-frames (DivX, Xvid) and VP9 are decoded by VideoToolbox, also for thumbnails.
-- Not converted any more (the original is offered for direct play instead): TrueHD and WMA audio, MPEG-4 Part 2 with B-frames, WMV/VC-1, MS MPEG-4 and AV1 without hardware decoding, Dolby Vision profile 5.
+- MPEG-4 Part 2 (DivX, Xvid) is decoded by the app's own decoder, with B-frames, quarter-pel motion, four vectors per macroblock and both quantisation methods, so such files are converted for TVs and browsers and get thumbnails. Interlaced, GMC and data-partitioned streams stay in direct play. VP9 is decoded by VideoToolbox.
+- Not converted any more (the original is offered for direct play instead): TrueHD and WMA audio, WMV/VC-1, MS MPEG-4 and AV1 without hardware decoding, Dolby Vision profile 5.
 - HEVC in MPEG-TS plays in the web player (copied for browsers with HEVC, converted to H.264 for the others).
 
 ## 1.2.0

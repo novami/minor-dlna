@@ -18,6 +18,7 @@ nonisolated enum FrameGrabber {
 			reader = wrapped
 		}
 		let track = reader.file.tracks[v]
+		if track.codec == "mpeg4" { return mpeg4Picture(reader, track: track, index: v, at: seconds) }
 		_ = try? reader.seek(to: seconds)
 		var pending: [Packet] = []
 		var format = DecoderFormats.needsSample(track) ? nil : DecoderFormats.description(track)
@@ -51,6 +52,30 @@ nonisolated enum FrameGrabber {
 		guard let image = found.withLock({ $0.first?.image }) else { return nil }
 		var cg: CGImage?
 		VTCreateCGImageFromCVPixelBuffer(image, options: nil, imageOut: &cg)
+		return cg
+	}
+
+	/// MPEG-4 Part 2 is decoded by the app itself.
+	private static func mpeg4Picture(_ reader: PacketSource, track: MediaTrack, index: Int, at seconds: Double) -> CGImage? {
+		guard let decoder = MPEG4VideoDecoder(track: track) else { return nil }
+		_ = try? reader.seek(to: seconds)
+		var fed = 0
+		var found: CVPixelBuffer?
+		while found == nil, fed < 120, let p = try? reader.next() {
+			guard p.track == index else { continue }
+			fed += 1
+			found = (try? decoder.decode(p))?.first?.image
+		}
+		if found == nil { found = decoder.flush().first?.image }
+		guard let image = found else { return nil }
+		var rgb: CVPixelBuffer?
+		var session: VTPixelTransferSession?
+		guard CVPixelBufferCreate(nil, CVPixelBufferGetWidth(image), CVPixelBufferGetHeight(image), kCVPixelFormatType_32BGRA, nil, &rgb) == kCVReturnSuccess, let rgb,
+		      VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &session) == noErr, let session,
+		      VTPixelTransferSessionTransferImage(session, from: image, to: rgb) == noErr else { return nil }
+		defer { VTPixelTransferSessionInvalidate(session) }
+		var cg: CGImage?
+		VTCreateCGImageFromCVPixelBuffer(rgb, options: nil, imageOut: &cg)
 		return cg
 	}
 

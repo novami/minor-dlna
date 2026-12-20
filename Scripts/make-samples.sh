@@ -85,4 +85,9 @@ make h264_srt.mkv -f lavfi -i "$V" -f lavfi -i "$A" -i "$SRT" "${X264[@]}" -c:a 
 make dts_stereo.mkv -f lavfi -i "sine=frequency=440:duration=$T" -f lavfi -i "sine=frequency=660:duration=$T" -filter_complex "[0][1]amerge=inputs=2[a]" -map "[a]" -c:a dca -strict -2 -b:a 768k
 make dts_51_tones.mka -f lavfi -i "sine=frequency=300:duration=$T" -f lavfi -i "sine=frequency=500:duration=$T" -f lavfi -i "sine=frequency=700:duration=$T" -f lavfi -i "sine=frequency=60:duration=$T" -f lavfi -i "sine=frequency=1100:duration=$T" -f lavfi -i "sine=frequency=1500:duration=$T" -filter_complex "amerge=inputs=6[a]" -map "[a]" -c:a dca -strict -2 -b:a 1411k
 
+XVID=(-f lavfi -i "testsrc2=size=640x360:rate=25:duration=4" -f lavfi -i "sine=duration=4" -c:v mpeg4 -vtag XVID -g 25 -b:v 1M -c:a libmp3lame -shortest)
+make xvid_b.avi "${XVID[@]}" -bf 2
+make xvid_qb.avi "${XVID[@]}" -bf 2 -flags +qpel+mv4
+make xvid_mq.avi "${XVID[@]}" -bf 0 -mpeg_quant 1
+
 echo "samples in $OUT: $(ls "$OUT" | wc -l | tr -d ' ') files"

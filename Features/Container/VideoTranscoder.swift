@@ -33,6 +33,9 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 	private let annexB: Bool
 	/// MPEG-4 and VP9 without a setup record: the decoder is made from the first picture.
 	private let needsSample: Bool
+	/// MPEG-4 Part 2 is decoded by the app itself.
+	private let own: MPEG4VideoDecoder?
+	private var ownScale: Int64 = 90_000
 	private var avcC: [UInt8] = []
 	private var firstDuration: Int64 = 3600
 	private var encodedCount = 0
@@ -45,6 +48,8 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 		self.trackIndex = trackIndex
 		annexB = input.inTransportForm && (input.codec == "h264" || input.codec == "hevc")
 		needsSample = !annexB && DecoderFormats.needsSample(input)
+		own = input.codec == "mpeg4" ? MPEG4VideoDecoder(track: input) : nil
+		if input.codec == "mpeg4", own == nil { return nil }
 		// At most 1080p, even sizes.
 		let scale = min(1.0, 1920.0 / Double(w))
 		outWidth = (Int(Double(w) * scale) + 1) & ~1
@@ -57,9 +62,9 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 		t.language = input.language
 		t.title = input.title
 		output = t
-		if !annexB, !needsSample, !makeFormat(parameterSets: nil) { return nil }
+		if own == nil, !annexB, !needsSample, !makeFormat(parameterSets: nil) { return nil }
 		guard makeTransfer(), makeEncoder(), warmUp() else { return nil }
-		if !annexB, !needsSample, !makeDecoder() { return nil }
+		if own == nil, !annexB, !needsSample, !makeDecoder() { return nil }
 		var seen = output
 		seen.codecPrivate = avcC
 		output = seen
@@ -172,6 +177,12 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 
 	/// Packets of the converted video for one packet of the source; the encoder holds some back.
 	func convert(_ p: Packet, scale: Int64) throws -> [Packet] {
+		if let own {
+			ownScale = scale
+			take(try own.decode(p), scale: scale)
+			release(all: false)
+			return drain()
+		}
 		var data = p.data
 		if annexB {
 			guard let converted = try annexBToLengthPrefixed(p.data) else { return [] }
@@ -186,7 +197,15 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 		return drain()
 	}
 
+	private func take(_ pictures: [MPEG4VideoDecoder.Decoded], scale: Int64) {
+		for d in pictures {
+			let picture = Decoded(pts: CMTime(value: d.pts, timescale: Int32(scale)), image: d.image)
+			decoded.withLock { $0.append(picture) }
+		}
+	}
+
 	func finish() throws -> [Packet] {
+		if let own { take(own.flush(), scale: ownScale) }
 		if let decoder {
 			VTDecompressionSessionFinishDelayedFrames(decoder)
 			VTDecompressionSessionWaitForAsynchronousFrames(decoder)

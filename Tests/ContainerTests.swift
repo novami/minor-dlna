@@ -354,6 +354,41 @@ final class ContainerTests: XCTestCase {
 		XCTAssertEqual(Double(info.durationMs ?? 0), 20000, accuracy: 150)
 	}
 
+	/// The MPEG-4 Part 2 decoder gives the pictures of the reference decoder, with B pictures, quarter sample motion and four vectors.
+	func testMPEG4Decoder() async throws {
+		let ffmpeg = try DevTools.ffmpeg()
+		for name in ["xvid_b.avi", "xvid_qb.avi", "xvid_mq.avi", "divx_ac3.avi"] {
+			let path = samples.appending(path: name).path
+			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
+			XCTAssertTrue(MPEG4VideoDecoder.supports(path: path), name)
+			let reader = try MediaProbe.reader(path: path)
+			let v = try XCTUnwrap(reader.file.firstVideo)
+			let track = reader.file.tracks[v]
+			let (w, h) = (try XCTUnwrap(track.width), try XCTUnwrap(track.height))
+			let decoder = MPEG4Decoder()
+			var pictures: [MPEG4Picture] = []
+			while let p = try reader.next() {
+				guard p.track == v else { continue }
+				pictures += try decoder.decode(p.data)
+				if pictures.count >= 60 { break } // enough to cover the picture types, the 1080p sample is slow to decode
+			}
+			let reference = try await DevTools.run(ffmpeg, ["-v", "error", "-i", path, "-map", "0:v:0", "-frames:v", "60", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], timeout: 120)
+			let frameSize = w * h * 3 / 2
+			XCTAssertGreaterThanOrEqual(pictures.count, min(60, reference.count / frameSize) - 2, name)
+			for (n, picture) in pictures.prefix(reference.count / frameSize).enumerated() {
+				var squares = 0.0
+				for r in 0..<h {
+					for c in 0..<w {
+						let d = Double(Int(picture.y[r * picture.width + c]) - Int(reference[n * frameSize + r * w + c]))
+						squares += d * d
+					}
+				}
+				let psnr = squares == 0 ? 99 : 10 * log10(255 * 255 / (squares / Double(w * h)))
+				XCTAssertGreaterThan(psnr, 40, "\(name) picture \(n)")
+			}
+		}
+	}
+
 	/// What the FLAC encoder writes ffmpeg decodes to exactly the samples that went in, for mono and 5.1, and the app's decoder agrees.
 	func testFlacRoundTrip() async throws {
 		let ffmpeg = try DevTools.ffmpeg()
@@ -391,7 +426,7 @@ final class ContainerTests: XCTestCase {
 	func testVideoConversion() throws {
 		let ffmpeg = try DevTools.ffmpeg()
 		for (name, sdr, frames, size) in [("h264_aac.mkv", false, 500, 1920), ("hevc10_eac3_hdr.mkv", true, 500, 1920), ("mpeg2_ac3.mpg", false, 500, 1920),
-		                                  ("divx_ac3.avi", false, 500, 1920), ("vp9_opus.webm", false, 500, 1920)] {
+		                                  ("xvid_qb.avi", false, 100, 640), ("vp9_opus.webm", false, 500, 1920)] {
 			let source = samples.appending(path: name)
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
 			var reader = try MediaProbe.reader(path: source.path)
