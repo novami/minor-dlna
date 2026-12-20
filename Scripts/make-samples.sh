@@ -21,7 +21,7 @@ make h264_aac.mkv -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a aac -b:a 1
 make h264_aac.mp4 -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a aac -b:a 192k -movflags +faststart -shortest
 make h264_ac3_51.mkv -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a ac3 -b:a 640k -ac 6 -shortest
 make h264_ac3.ts -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a ac3 -b:a 384k -shortest
-make h264_ac3.m2ts -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a ac3 -b:a 384k -f mpegts -shortest
+make h264_ac3.m2ts -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a ac3 -b:a 384k -f mpegts -mpegts_m2ts_mode 1 -shortest
 make h264_dts_51.mkv -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a dca -strict -2 -b:a 1509k -ac 6 -shortest
 make h264_eac3_51.mkv -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a eac3 -b:a 640k -ac 6 -shortest
 make mpeg2_ac3.mpg -f lavfi -i "$V" -f lavfi -i "$A" -c:v mpeg2video -b:v 8M -c:a ac3 -b:a 384k -shortest
@@ -33,6 +33,33 @@ make hevc_4k.mkv -f lavfi -i "testsrc2=size=3840x2160:rate=25:duration=10" -c:v 
 make audio.flac -f lavfi -i "$A" -c:a flac
 make audio.m4a -f lavfi -i "$A" -c:a alac
 make audio.opus -f lavfi -i "$A" -c:a libopus
+
+# Containers and codecs beyond the basics, tags and cover art
+COVER=$OUT/cover.png
+[ -s "$COVER" ] || "$FF" "${Q[@]}" -f lavfi -i "testsrc2=size=300x300:rate=1:duration=1" -frames:v 1 "$COVER"
+TAGS=(-metadata title="Píseň č. 1" -metadata artist="Interpret" -metadata album_artist="Album Interpret" -metadata album="Album"
+	-metadata genre="Rock" -metadata date=2019 -metadata track=3/12 -metadata disc=1/2)
+make tagged.m4a -f lavfi -i "$A" -i "$COVER" -map 0:a -map 1:v -c:a aac -c:v mjpeg -disposition:v attached_pic "${TAGS[@]}"
+make tagged.mp3 -f lavfi -i "$A" -i "$COVER" -map 0:a -map 1:v -c:a libmp3lame -b:a 192k -c:v copy -id3v2_version 3 "${TAGS[@]}"
+make tagged.flac -f lavfi -i "$A" -i "$COVER" -map 0:a -map 1:v -c:a flac -c:v copy -disposition:v attached_pic "${TAGS[@]}"
+make tagged.ogg -f lavfi -i "$A" -c:a libopus "${TAGS[@]}"
+make plain.wav -f lavfi -i "$A" -c:a pcm_s16le
+make h264_eac3.mp4 -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a eac3 -b:a 640k -ac 6 -shortest
+make hevc10.mp4 -f lavfi -i "$V" -f lavfi -i "$A" -c:v libx265 -preset ultrafast -pix_fmt yuv420p10le -tag:v hvc1 -x265-params log-level=error -c:a aac -shortest
+make h264_aac.mov -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a aac -shortest
+make h264_422_10bit.mkv -f lavfi -i "$V" -c:v libx264 -preset ultrafast -pix_fmt yuv422p10le -an
+make vp9_opus.webm -f lavfi -i "$V" -f lavfi -i "$A" -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -pix_fmt yuv420p10le -c:a libopus -shortest
+make av1_aac.mp4 -f lavfi -i "$V" -f lavfi -i "$A" -c:v libsvtav1 -preset 12 -c:a aac -shortest
+make msmpeg4_mp3.avi -f lavfi -i "$V" -f lavfi -i "$A" -c:v msmpeg4 -b:v 3M -c:a libmp3lame -b:a 128k -shortest
+
+make hevc_eac3_51.ts -f lavfi -i "$V" -f lavfi -i "$A" -c:v libx265 -preset ultrafast -x265-params log-level=error -c:a eac3 -b:a 640k -ac 6 -shortest
+make mpeg2_mp2.ts -f lavfi -i "$V" -f lavfi -i "$A" -c:v mpeg2video -b:v 8M -c:a mp2 -b:a 256k -shortest
+make h264_aac.ts -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a aac -b:a 192k -shortest
+make h264_dts_51.ts -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a dca -strict -2 -b:a 1509k -ac 6 -shortest
+make h264_mp3.ts -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a libmp3lame -b:a 192k -shortest
+
+make wmv2_wmav2.wmv -f lavfi -i "$V" -f lavfi -i "$A" -c:v wmv2 -b:v 3M -c:a wmav2 -b:a 128k -shortest
+make mpeg1_mp2.mpg -f lavfi -i "testsrc2=size=352x288:rate=25:duration=$T" -f lavfi -i "$A" -c:v mpeg1video -b:v 1500k -c:a mp2 -b:a 192k -shortest
 
 # External and embedded subtitles
 SRT=$OUT/sample.srt

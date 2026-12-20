@@ -44,12 +44,27 @@ nonisolated struct Prober: Sendable {
 	var available: Bool { binary != nil }
 
 	func probe(_ path: String, timeout: TimeInterval = 30) async throws -> ProbeInfo {
+		// Own readers first; ffprobe only for what they do not know.
+		if let info = await Self.native(path) { return info }
+		return try await probeWithFFprobe(path, timeout: timeout)
+	}
+
+	func probeWithFFprobe(_ path: String, timeout: TimeInterval = 30) async throws -> ProbeInfo {
 		guard let binary else { throw Failed(description: "ffprobe not found") }
 		let out = try await Self.run(binary, ["-v", "error", "-print_format", "json",
 		                                      "-show_entries", "format=format_name,duration,bit_rate:format_tags"
 		                                      	+ ":stream=codec_type,codec_name,width,height,pix_fmt,channels:stream_disposition=attached_pic",
 		                                      path], timeout: timeout)
 		return try Self.parse(out)
+	}
+
+	/// nil when the file is not in a format the app reads itself, or damaged.
+	static func native(_ path: String) async -> ProbeInfo? {
+		await withCheckedContinuation { cont in
+			DispatchQueue.global(qos: .utility).async {
+				cont.resume(returning: try? MediaProbe.probe(path: path).probeInfo)
+			}
+		}
 	}
 
 	static func parse(_ data: Data) throws -> ProbeInfo {

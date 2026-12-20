@@ -49,7 +49,7 @@ Core/          Settings, Status, AppPaths, AppLog
   SSDP/          SSDP announce and M-SEARCH
   DLNA/          SOAP, DIDL-Lite, GENA, device descriptions, formats
   Store/         SQLite (system library)
-Features/      Library, Media, Metadata, Transcode, Renderer (Play to TV), Web, Overview, TV, Settings
+Features/      Library, Media, Container (own readers of MKV, MP4, TS and other files), Metadata, Transcode, Renderer (Play to TV), Web, Overview, TV, Settings
 Config/        xcconfig: app identity, version, build
 Scripts/       build-ffmpeg.sh
 Assets/        app icon source (icon.svg)
