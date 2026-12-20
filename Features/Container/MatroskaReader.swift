@@ -37,7 +37,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 			let s = Int(offset - cacheStart)
 			return Array(cache[s..<s + count])
 		}
-		cache = try src.read(offset, max(count, 1 << 20))
+		cache = try src.read(offset, max(count, 4 << 20))
 		cacheStart = offset
 		guard cache.count >= count else { throw ContainerError.truncated }
 		return Array(cache[0..<count])
@@ -73,7 +73,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 				pos = body + size
 			case 0xA3: // SimpleBlock
 				guard let size = h.size, body + size <= layout.segmentEnd, size < Int64(ByteSource.maxRead) else { return nil }
-				try block(try bytes(body, Int(size)), keyframeFlag: true, duration: nil, reference: false)
+				try simpleBlock(at: body, size: Int(size))
 				pos = body + size
 			case 0xA0: // BlockGroup
 				guard let size = h.size, body + size <= layout.segmentEnd, size < Int64(ByteSource.maxRead) else { return nil }
@@ -100,6 +100,23 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 		} else if p.track != video {
 			held.append(p)
 		}
+	}
+
+	/// A SimpleBlock without lacing, the usual case, is read straight into its packet.
+	private func simpleBlock(at body: Int64, size: Int) throws {
+		let head = try bytes(body, min(size, 16))
+		guard let first = head.first, first != 0 else { throw ContainerError.invalid("bad block") }
+		let n = first.leadingZeroBitCount + 1
+		guard head.count >= n + 3, size >= n + 3 else { throw ContainerError.truncated }
+		guard head[n + 2] & 0x06 == 0, let ti = index[Int(try EBML.uintBytes(Array(head[0..<n])))] else {
+			return try block(try bytes(body, size), keyframeFlag: true, duration: nil, reference: false)
+		}
+		let track = file.tracks[ti]
+		let rel = Int64(Int16(bitPattern: UInt16(head[n]) << 8 | UInt16(head[n + 1])))
+		let frame = try bytes(body + Int64(n + 3), size - n - 3)
+		let nominal = track.defaultDuration.map { $0 * Int64(track.timescale) / 1_000_000_000 } ?? 0
+		queue.append(Packet(track: ti, data: track.strippedHeader.isEmpty ? frame : track.strippedHeader + frame, pts: clusterTime + rel,
+		                    duration: nominal, keyframe: head[n + 2] & 0x80 != 0))
 	}
 
 	private func group(_ b: [UInt8]) throws {
@@ -133,7 +150,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 		let time = clusterTime + rel
 		for (i, f) in frames.enumerated() {
 			let each = duration.map { $0 / Int64(frames.count) } ?? nominal
-			queue.append(Packet(track: ti, data: track.strippedHeader + f, pts: time + Int64(i) * each, duration: each, keyframe: key))
+			queue.append(Packet(track: ti, data: track.strippedHeader.isEmpty ? f : track.strippedHeader + f, pts: time + Int64(i) * each, duration: each, keyframe: key))
 		}
 	}
 

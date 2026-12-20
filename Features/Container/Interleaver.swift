@@ -20,7 +20,7 @@ nonisolated final class Interleaver {
 	private var offset: Int64?
 	private var queued = 0
 	/// Beyond this much buffered data a silent track no longer holds the others back.
-	private static let maxQueued = 24 << 20
+	private static let maxQueued = 32 << 20
 
 	init(source: PacketSource, tracks: [Int]) {
 		self.source = source
@@ -38,6 +38,8 @@ nonisolated final class Interleaver {
 			if finished || ready.allSatisfy({ $0 != nil }) || queued > Self.maxQueued {
 				guard let best = ready.enumerated().compactMap({ i, h in h.map { (i, $0) } }).min(by: { $0.1.dts < $1.1.dts }) else { return nil }
 				if offset == nil { offset = -(ready.compactMap { $0?.dts }.min() ?? 0) }
+				// The slot stays until the queue is trimmed, but not the bytes in it.
+				queues[best.0][heads[best.0]].packet.data = []
 				heads[best.0] += 1
 				queued -= best.1.packet.data.count
 				if heads[best.0] > 4096 {

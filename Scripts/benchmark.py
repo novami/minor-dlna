@@ -45,6 +45,11 @@ def ts_h264(f, hw, sdr=False):
     return [FFMPEG, *BASE, *pre, "-i", f, *MAPS, "-vf", vf, *H264_ENC, "-c:a", "aac", "-b:a", "192k", "-ac", "2", *TS_MUX]
 
 
+def mp4_copy(f):
+    return [FFMPEG, *BASE, "-i", f, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "copy", "-sn", "-dn", "-avoid_negative_ts", "make_zero",
+            "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"]
+
+
 def audio_flac(f):
     return [FFMPEG, "-nostdin", "-hide_banner", "-v", "error", "-i", f, "-map", "0:a:0", "-vn", "-c:a", "flac", "-f", "flac", "pipe:1"]
 
@@ -80,6 +85,8 @@ for f in ["h264_aac.mkv", "h264_ac3_51.mkv", "hevc10_eac3_hdr.mkv", "hevc_4k.mkv
     SCENARIOS.append(("ts_copy", f, lambda p, d, f=f: ts_copy(S(f))))
 for f in ["h264_ac3_51.mkv", "hevc_4k.mkv"]:
     SCENARIOS.append(("ts_copy_seek", f, lambda p, d, f=f: ts_copy(S(f), 8)))
+for f in ["h264_aac.mkv", "h264_aac.mp4", "hevc10.mp4"]:
+    SCENARIOS.append(("mp4_copy", f, lambda p, d, f=f: mp4_copy(S(f))))
 for f in ["h264_dts_51.mkv", "h264_eac3_51.mkv"]:
     SCENARIOS.append(("ts_ac3", f, lambda p, d, f=f: ts_audio(S(f), "ac3")))
 SCENARIOS.append(("ts_aac", "h264_ac3_51.mkv", lambda p, d: ts_audio(S("h264_ac3_51.mkv"), "aac")))
@@ -141,6 +148,8 @@ def native_command(name, sample):
         return [NATIVE, "ts", f]
     if name == "ts_copy_seek":
         return [NATIVE, "ts", f, "8"]
+    if name == "mp4_copy":
+        return [NATIVE, "mp4", f]
     return None
 
 

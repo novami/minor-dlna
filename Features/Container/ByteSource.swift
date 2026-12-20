@@ -22,6 +22,7 @@ nonisolated final class ByteSource: @unchecked Sendable {
 			throw ContainerError.invalid("cannot stat the file")
 		}
 		size = Int64(st.st_size)
+		_ = fcntl(fd, F_RDAHEAD, 1) // the readers mostly go forward through the file
 	}
 
 	deinit { close(fd) }
