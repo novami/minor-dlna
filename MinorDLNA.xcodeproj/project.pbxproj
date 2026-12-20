@@ -10,8 +10,6 @@
 		AA0000000000000000000101 /* MinorLog in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000201 /* MinorLog */; };
 		AA0000000000000000000102 /* MinorKeychain in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000202 /* MinorKeychain */; };
 		AA0000000000000000000103 /* MinorUpdater in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000203 /* MinorUpdater */; };
-		AB0000000000000000000111 /* ffmpeg in Embed Helpers */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000521 /* ffmpeg */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-		AB0000000000000000000112 /* ffprobe in Embed Helpers */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000522 /* ffprobe */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -24,20 +22,6 @@
 		};
 /* End PBXContainerItemProxy section */
 
-/* Begin PBXCopyFilesBuildPhase section */
-		AB0000000000000000000D01 /* Embed Helpers */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = Contents/Helpers;
-			dstSubfolderSpec = 1;
-			files = (
-				AB0000000000000000000111 /* ffmpeg in Embed Helpers */,
-				AB0000000000000000000112 /* ffprobe in Embed Helpers */,
-			);
-			name = "Embed Helpers";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		AA0000000000000000000501 /* MinorDLNA.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MinorDLNA.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -51,9 +35,6 @@
 		AA0000000000000000000517 /* TestsTarget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = TestsTarget.xcconfig; sourceTree = "<group>"; };
 		AA0000000000000000000518 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000519 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
-		AB0000000000000000000521 /* ffmpeg */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; name = ffmpeg; path = build/ffmpeg/out/ffmpeg; sourceTree = SOURCE_ROOT; };
-		AB0000000000000000000522 /* ffprobe */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; name = ffprobe; path = build/ffmpeg/out/ffprobe; sourceTree = SOURCE_ROOT; };
-		AB0000000000000000000524 /* build-ffmpeg.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Scripts/build-ffmpeg.sh"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -92,7 +73,6 @@
 				AA0000000000000000000603 /* Features */,
 				AA0000000000000000000604 /* Tests */,
 				AA0000000000000000000802 /* Config */,
-				AB0000000000000000000804 /* ffmpeg */,
 				AA0000000000000000000803 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -122,16 +102,6 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		AB0000000000000000000804 /* ffmpeg */ = {
-			isa = PBXGroup;
-			children = (
-				AB0000000000000000000524 /* build-ffmpeg.sh */,
-				AB0000000000000000000521 /* ffmpeg */,
-				AB0000000000000000000522 /* ffprobe */,
-			);
-			name = ffmpeg;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -139,11 +109,9 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = AA0000000000000000000B02 /* Build configuration list for PBXNativeTarget "MinorDLNA" */;
 			buildPhases = (
-				AB0000000000000000000E01 /* Build ffmpeg */,
 				AA0000000000000000000901 /* Sources */,
 				AA0000000000000000000701 /* Frameworks */,
 				AA0000000000000000000A01 /* Resources */,
-				AB0000000000000000000D01 /* Embed Helpers */,
 			);
 			buildRules = (
 			);
@@ -243,30 +211,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		AB0000000000000000000E01 /* Build ffmpeg */ = {
-			isa = PBXShellScriptBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"$(SRCROOT)/Scripts/build-ffmpeg.sh",
-			);
-			name = "Build ffmpeg";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(SRCROOT)/build/ffmpeg/out/ffmpeg",
-				"$(SRCROOT)/build/ffmpeg/out/ffprobe",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/bash;
-			shellScript = "\"${SRCROOT}/Scripts/build-ffmpeg.sh\"\n";
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		AA0000000000000000000901 /* Sources */ = {
