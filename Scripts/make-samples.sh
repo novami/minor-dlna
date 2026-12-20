@@ -30,6 +30,8 @@ make hevc10_eac3_hdr.mkv -f lavfi -i "$V" -f lavfi -i "$A" -c:v libx265 -preset 
 	-x265-params "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:log-level=error" \
 	-c:a eac3 -b:a 640k -ac 6 -shortest
 make hevc_4k.mkv -f lavfi -i "testsrc2=size=3840x2160:rate=25:duration=10" -c:v hevc_videotoolbox -b:v 25M -tag:v hvc1 -an
+make h264_flac.mkv -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a flac -shortest
+make h264_opus.mkv -f lavfi -i "$V" -f lavfi -i "$A" "${X264[@]}" -c:a libopus -shortest
 make audio.flac -f lavfi -i "$A" -c:a flac
 make audio.m4a -f lavfi -i "$A" -c:a alac
 make audio.opus -f lavfi -i "$A" -c:a libopus

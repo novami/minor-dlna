@@ -148,8 +148,7 @@ final class ContainerTests: XCTestCase {
 		for n in names { all.append(try Data(contentsOf: dir.appending(path: n))) }
 		let whole = dir.appending(path: "all.mp4")
 		try all.write(to: whole)
-		let errors = try await Prober.run(ffmpeg, ["-v", "error", "-i", whole.path, "-f", "null", "-"], timeout: 60)
-		XCTAssertTrue(errors.isEmpty)
+		XCTAssertEqual(try Self.decodeErrors(ffmpeg, whole.path), "")
 		XCTAssertEqual(StreamInfo(init: try Data(contentsOf: dir.appending(path: "init.mp4"))).codecs.count, 2)
 	}
 
@@ -180,5 +179,37 @@ final class ContainerTests: XCTestCase {
 		var first: Packet?
 		while let p = try reader.next(), first == nil || p.track == 0 && first?.track != 0 { first = first ?? p }
 		XCTAssertNotNil(first)
+	}
+
+	/// What ffmpeg complains about when it decodes the whole file; empty when the file is sound.
+	static func decodeErrors(_ ffmpeg: String, _ path: String) throws -> String {
+		let p = Process()
+		p.executableURL = URL(filePath: ffmpeg)
+		p.arguments = ["-nostdin", "-v", "error", "-i", path, "-f", "null", "-"]
+		let err = Pipe()
+		p.standardError = err
+		p.standardOutput = FileHandle.nullDevice
+		try p.run()
+		let data = err.fileHandleForReading.readDataToEndOfFile()
+		p.waitUntilExit()
+		return String(decoding: data, as: UTF8.self)
+	}
+
+	/// Audio converted by the system codecs plays: the result decodes without complaints and is stereo AAC.
+	func testAACFromSurroundSound() throws {
+		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		let source = samples.appending(path: "h264_ac3_51.mkv")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		let converted = try XCTUnwrap(TranscodedSource(inner: try MediaProbe.reader(path: source.path), target: .aac))
+		let remux = try TSRemuxer(source: converted)
+		var ts: [UInt8] = []
+		while let chunk = try remux.next() { ts += chunk }
+		let out = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID()).ts")
+		defer { try? FileManager.default.removeItem(at: out) }
+		try Data(ts).write(to: out)
+		XCTAssertEqual(try Self.decodeErrors(ffmpeg, out.path), "")
+		let info = try MediaProbe.probe(path: out.path).probeInfo
+		XCTAssertTrue(info.audioCodec == "aac" && info.channels == 2 && info.videoCodec == "h264")
+		XCTAssertEqual(Double(info.durationMs ?? 0), 20000, accuracy: 150)
 	}
 }

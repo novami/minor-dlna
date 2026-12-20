@@ -150,6 +150,8 @@ def native_command(name, sample):
         return [NATIVE, "ts", f, "8"]
     if name == "mp4_copy":
         return [NATIVE, "mp4", f]
+    if name == "ts_aac":
+        return [NATIVE, "ts", f, "0", "aac"]
     return None
 
 

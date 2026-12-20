@@ -34,7 +34,7 @@ actor HLSSessions {
 	/// as a file tagged only in its bitstream would otherwise reach the player marked SDR; Dolby Vision profile 5
 	/// is copied as dvh1 with its configuration box, which a player needs to show it at all.
 	func start(_ o: CatalogObject, path: String, plan p: Plan, from start: Double, hdr: HDR, client: String) async throws(StartError) -> String {
-		let native = p.video == .copy && (p.audio == .copy || p.audio == nil)
+		let native = p.video == .copy && [.copy, .aac, nil].contains(p.audio)
 		guard native || transcoder.ffmpeg != nil else { throw .failed("chybí ffmpeg") }
 		guard let lease = await transcoder.acquire() else { throw .busy }
 		let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
@@ -47,7 +47,7 @@ actor HLSSessions {
 		if native, !hdr.isDV5 {
 			let info = TranscodeSession(title: o.title, client: client, plan: p.key)
 			let held = Mutex<Transcoder.Lease?>(lease)
-			if let worker = await NativeHLS.start(path: path, from: start, hdr: hdr, dir: dir, finished: { [transcoder] in
+			if let worker = await NativeHLS.start(path: path, from: start, hdr: hdr, audio: p.audio, dir: dir, finished: { [transcoder] in
 				transcoder.untrack(info.id)
 				held.withLock { $0 = nil }
 			}) {

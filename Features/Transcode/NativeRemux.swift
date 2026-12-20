@@ -16,12 +16,18 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 	}
 
 	/// nil when the app cannot do this file itself (unknown container, a codec that needs converting).
-	static func open(path: String, start: Double, kind: Kind = .transportStream) async -> NativeRemux? {
+	static func open(path: String, start: Double, kind: Kind = .transportStream, audio: Plan.Audio? = .copy) async -> NativeRemux? {
 		await withCheckedContinuation { cont in
 			DispatchQueue.global(qos: .userInitiated).async {
 				do {
-					let reader = try MediaProbe.reader(path: path)
+					var reader = try MediaProbe.reader(path: path)
 					let actual = start > 0 ? try reader.seek(to: start) : 0
+					if audio == .aac {
+						guard let converted = TranscodedSource(inner: reader, target: .aac) else { throw ContainerError.unsupported }
+						reader = converted
+					} else if audio != .copy, audio != nil {
+						throw ContainerError.unsupported
+					}
 					switch kind {
 					case .transportStream:
 						let remux = try TSRemuxer(source: reader)
