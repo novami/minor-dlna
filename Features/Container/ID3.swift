@@ -5,6 +5,8 @@ nonisolated enum ID3 {
 	struct Tag {
 		var tags: [String: String] = [:]
 		var hasPicture = false
+		/// The bytes of the first attached picture, filled when `picture` is asked for.
+		var pictureData: [UInt8]?
 		/// Bytes the tag occupies at the start of the file.
 		var length = 0
 	}
@@ -52,7 +54,7 @@ nonisolated enum ID3 {
 	}
 
 	/// The tag at the start of the bytes, if there is one.
-	static func read(_ src: ByteSource) throws -> Tag? {
+	static func read(_ src: ByteSource, picture: Bool = false) throws -> Tag? {
 		let h = try src.read(0, 10)
 		guard h.count == 10, h[0] == 0x49, h[1] == 0x44, h[2] == 0x33, h[3] >= 2, h[3] <= 4, h[5] & 0x0F == 0 else { return nil }
 		let size = syncsafe(h[6...9])
@@ -78,12 +80,33 @@ nonisolated enum ID3 {
 			if version == 4, body[p + 9] & 0x02 != 0 { data = unsynchronise(data) }
 			if id == "APIC" || id == "PIC" {
 				tag.hasPicture = true
+				if picture, tag.pictureData == nil { tag.pictureData = pictureBytes(data, old: id == "PIC") }
 			} else if let key = textFrames[id], let text = decode(data), !text.isEmpty {
 				tag.tags[key] = key == "genre" ? genre(text) : text
 			}
 			p = start + n
 		}
 		return tag
+	}
+
+	/// The image of an APIC frame: encoding, MIME type, picture type, description, then the data.
+	private static func pictureBytes(_ d: [UInt8], old: Bool) -> [UInt8]? {
+		guard let enc = d.first else { return nil }
+		var p = 1
+		if old { p += 3 } else {
+			while p < d.count, d[p] != 0 { p += 1 }
+			p += 1
+		}
+		p += 1 // picture type
+		// The description ends with a zero byte, or two for the wide encodings.
+		if enc == 1 || enc == 2 {
+			while p + 1 < d.count, !(d[p] == 0 && d[p + 1] == 0) { p += 2 }
+			p += 2
+		} else {
+			while p < d.count, d[p] != 0 { p += 1 }
+			p += 1
+		}
+		return p < d.count ? Array(d[p...]) : nil
 	}
 
 	/// ID3v1 at the end of the file; fills only what a v2 tag left out.

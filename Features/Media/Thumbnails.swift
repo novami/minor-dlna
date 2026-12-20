@@ -93,14 +93,29 @@ nonisolated final class Thumbnails: Sendable {
 		case .image:
 			return Self.encode(from: URL(filePath: path), size, to: dst)
 		case .audio:
+			if let art = CoverArt.picture(path: path) {
+				let tmp = dst.deletingLastPathComponent().appending(path: UUID().uuidString + ".cover")
+				defer { try? FileManager.default.removeItem(at: tmp) }
+				if (try? Data(art).write(to: tmp)) != nil, Self.encode(from: tmp, size, to: dst) { return true }
+			}
 			if await frame(path, at: nil, size, to: dst) { return true }
 			return AudioMeta.folderCover((path as NSString).deletingLastPathComponent).map { Self.encode(from: URL(filePath: $0), size, to: dst) } ?? false
 		case .video:
 			// A frame at 10 % skips intros and black opening frames.
 			let at = o.durationMs.map { Double($0) / 10000 } ?? 30
+			if await Task.detached(priority: .utility, operation: { Self.native(path, at: at, size, to: dst) }).value { return true }
 			if await frame(path, at: at, size, to: dst) { return true }
 			return await frame(path, at: 0, size, to: dst)
 		}
+	}
+
+	/// A picture decoded by the app itself, for the codecs VideoToolbox decodes.
+	private static func native(_ path: String, at: Double, _ size: RenditionSize, to dst: URL) -> Bool {
+		guard let image = FrameGrabber.picture(path: path, at: at) else { return false }
+		let tmp = URL(filePath: dst.path + ".tmp.jpg")
+		defer { try? FileManager.default.removeItem(at: tmp) }
+		guard FrameGrabber.writeThumbnail(image, width: size.width, height: size.height, to: tmp) else { return false }
+		return rename(tmp.path, dst.path) == 0
 	}
 
 	/// A video frame, or for audio (at nil) the embedded cover.

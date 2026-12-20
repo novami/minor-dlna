@@ -314,4 +314,19 @@ final class ContainerTests: XCTestCase {
 			XCTAssertEqual(starts, frames, name)
 		}
 	}
+
+	/// Thumbnails come from the app's own decoding and cover extraction.
+	func testPicturesFromVideoAndCovers() throws {
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
+		for (name, width) in [("h264_aac.mkv", 1920), ("mpeg2_ac3.mpg", 1920), ("hevc_4k.mkv", 3840), ("hevc10_eac3_hdr.mkv", 1920)] {
+			let image = try XCTUnwrap(FrameGrabber.picture(path: samples.appending(path: name).path, at: 5), name)
+			XCTAssertEqual(image.width, width, name)
+		}
+		for name in ["tagged.mp3", "tagged.m4a", "tagged.flac"] {
+			let bytes = try XCTUnwrap(CoverArt.picture(path: samples.appending(path: name).path), name)
+			// The cover is a PNG or a JPEG.
+			XCTAssertTrue(bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) || bytes.starts(with: [0xFF, 0xD8]), name)
+		}
+		XCTAssertNil(CoverArt.picture(path: samples.appending(path: "plain.wav").path))
+	}
 }
