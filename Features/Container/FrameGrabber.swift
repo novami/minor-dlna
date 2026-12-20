@@ -11,9 +11,14 @@ import VideoToolbox
 nonisolated enum FrameGrabber {
 	/// nil when the file or its codec is not one the app decodes itself.
 	static func picture(path: String, at seconds: Double) -> CGImage? {
-		guard let reader = try? MediaProbe.reader(path: path), let v = reader.file.firstVideo else { return nil }
+		guard var reader = try? MediaProbe.reader(path: path), let v = reader.file.firstVideo else { return nil }
+		// H.264 and HEVC from MPEG-TS come in Annex B form, which a decoder takes as length-prefixed units with the parameter sets aside.
+		if reader.file.tracks[v].inTransportForm, ["h264", "hevc"].contains(reader.file.tracks[v].codec) {
+			guard let wrapped = try? TransportToMP4(inner: reader, videoOnly: true) else { return nil }
+			reader = wrapped
+		}
 		let track = reader.file.tracks[v]
-		guard !track.inTransportForm, let format = formatDescription(track) else { return nil }
+		guard let format = formatDescription(track) else { return nil }
 		_ = try? reader.seek(to: seconds)
 		var session: VTDecompressionSession?
 		guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil, imageBufferAttributes: nil,

@@ -198,6 +198,22 @@ final class ContainerTests: XCTestCase {
 		}
 	}
 
+	/// MPEG audio cut from a program stream gets steady times, so a player takes the remuxed file without complaints.
+	func testProgramStreamToTransportStream() throws {
+		let ffmpeg = try DevTools.ffmpeg()
+		for name in ["mpeg1_mp2.mpg", "mpeg2_ac3.mpg"] {
+			let source = samples.appending(path: name)
+			try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+			let remux = try TSRemuxer(source: try MediaProbe.reader(path: source.path))
+			var ts: [UInt8] = []
+			while let chunk = try remux.next() { ts += chunk }
+			let out = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID()).ts")
+			defer { try? FileManager.default.removeItem(at: out) }
+			try Data(ts).write(to: out)
+			XCTAssertEqual(try Self.decodeErrors(ffmpeg, out.path), "", name)
+		}
+	}
+
 	func testSeekInTransportStream() throws {
 		let source = samples.appending(path: "h264_ac3.ts")
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
@@ -346,7 +362,7 @@ final class ContainerTests: XCTestCase {
 	/// Thumbnails come from the app's own decoding and cover extraction.
 	func testPicturesFromVideoAndCovers() throws {
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
-		for (name, width) in [("h264_aac.mkv", 1920), ("mpeg2_ac3.mpg", 1920), ("hevc_4k.mkv", 3840), ("hevc10_eac3_hdr.mkv", 1920)] {
+		for (name, width) in [("h264_aac.mkv", 1920), ("mpeg2_ac3.mpg", 1920), ("h264_ac3.ts", 1920), ("hevc_eac3_51.ts", 1920), ("mpeg2_mp2.ts", 1920), ("h264_ac3.m2ts", 1920), ("hevc_4k.mkv", 3840), ("hevc10_eac3_hdr.mkv", 1920)] {
 			let image = try XCTUnwrap(FrameGrabber.picture(path: samples.appending(path: name).path, at: 5), name)
 			XCTAssertEqual(image.width, width, name)
 		}

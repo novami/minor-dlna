@@ -14,24 +14,26 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 	private var rate = 48_000
 
 	/// Reads ahead to the parameter sets and the first ADTS header; throws when the codecs cannot be carried.
-	init(inner: PacketSource) throws {
+	/// With `videoOnly` the audio is left as it is.
+	init(inner: PacketSource, videoOnly: Bool = false) throws {
 		self.inner = inner
 		var f = inner.file
 		var seen: [Packet] = []
 		var sps: [UInt8]?, pps: [UInt8]?, asc: [UInt8]?
 		let v = f.firstVideo.flatMap { f.tracks[$0].inTransportForm ? $0 : nil }
-		let a = f.firstAudio.flatMap { f.tracks[$0].inTransportForm ? $0 : nil }
+		let a = videoOnly ? nil : f.firstAudio.flatMap { f.tracks[$0].inTransportForm ? $0 : nil }
 		if let v, f.tracks[v].codec != "h264", f.tracks[v].codec != "hevc" { throw ContainerError.unsupported }
 		let hevc = v.map { f.tracks[$0].codec == "hevc" } ?? false
 		var vps: [UInt8]?
-		if let a, f.tracks[a].codec != "aac" { throw ContainerError.unsupported }
-		while (v != nil && (sps == nil || pps == nil || (hevc && vps == nil))) || (a != nil && asc == nil), seen.count < 400, let p = try inner.next() {
+		if let a, f.tracks[a].codec != "aac", f.tracks[a].codec != "mp3" { throw ContainerError.unsupported }
+		let adts = a.map { f.tracks[$0].codec == "aac" } ?? false
+		while (v != nil && (sps == nil || pps == nil || (hevc && vps == nil))) || (adts && asc == nil), seen.count < 400, let p = try inner.next() {
 			seen.append(p)
 			if p.track == v {
 				vps = vps ?? ElementaryParams.nalUnits(p.data, hevc: true, type: 32, limit: 1 << 16).first
 				sps = sps ?? ElementaryParams.nalUnits(p.data, hevc: hevc, type: hevc ? 33 : 7, limit: 1 << 16).first
 				pps = pps ?? ElementaryParams.nalUnits(p.data, hevc: hevc, type: hevc ? 34 : 8, limit: 1 << 16).first
-			} else if p.track == a, p.data.count > 7 {
+			} else if adts, p.track == a, p.data.count > 7 {
 				asc = Self.specificConfig(p.data)
 			}
 		}
@@ -46,15 +48,17 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 			f.tracks[v].inTransportForm = false
 		}
 		if let a {
-			guard let asc else { throw ContainerError.unsupported }
-			f.tracks[a].codecPrivate = asc
+			if adts {
+				guard let asc else { throw ContainerError.unsupported }
+				f.tracks[a].codecPrivate = asc
+			}
 			f.tracks[a].inTransportForm = false
 			rate = f.tracks[a].sampleRate ?? 48_000
 		}
 		file = f
 		replay = seen
 		videoIndex = v
-		audioIndex = a
+		audioIndex = adts ? a : nil
 		self.hevc = hevc
 	}
 

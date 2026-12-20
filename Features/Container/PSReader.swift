@@ -15,8 +15,8 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 		var origins: [(at: Int, offset: Int64)] = []
 		var current: Stamp?
 		var lastPTS: Int64?
-		/// Ticks per byte of audio, from the distance of two stamps.
-		var rate = 0.0
+		/// Length of the last audio frame in 90 kHz ticks, the step to the next frame without a time of its own.
+		var lastStep: Int64 = 2160
 	}
 
 	private typealias Cut = (units: [(range: Range<Int>, key: Bool)], used: Int)
@@ -135,7 +135,6 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 			// A picture takes the time of the PES packet its start code is in, a frame that of the packet it starts in.
 			let at = video ? Self.pictureStart(s.data, u.range) : u.range.lowerBound
 			while let st = s.stamps.first, st.at <= at {
-				if let prev = s.current, let last = s.lastPTS, prev.used, !video, st.at > prev.at { s.rate = Double(st.pts - last) / Double(max(st.at - prev.at, 1)) }
 				s.current = st
 				s.stamps.removeFirst()
 			}
@@ -146,11 +145,12 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 				s.current = cur
 			} else if let last = s.lastPTS {
 				// No time of its own: the previous one plus a picture or frame.
-				pts = last + (video ? 3600 : max(Int64(Double(u.range.count) * s.rate), 1))
+				pts = last + (video ? 3600 : s.lastStep)
 			} else {
 				continue
 			}
 			s.lastPTS = pts
+			if !video { s.lastStep = Self.frameTicks(s.data, u.range.lowerBound, codec: track.codec, rate: track.sampleRate ?? 48_000) }
 			if let f = floor, pts < f { continue }
 			let offset = s.origins.last { $0.at <= u.range.lowerBound }?.offset ?? pos
 			ready.append((Packet(track: t, data: Array(s.data[u.range]), pts: pts, dts: dts ?? pts, duration: 0, keyframe: u.key), offset))
@@ -215,6 +215,19 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 	]
 
 	/// Whole frames of an audio stream; the bytes of a frame still incomplete stay for the next call.
+	/// Duration of the audio frame at `i`, in 90 kHz ticks.
+	private static func frameTicks(_ d: [UInt8], _ i: Int, codec: String, rate: Int) -> Int64 {
+		var samples = 1152
+		switch codec {
+		case "ac3": samples = 1536
+		case "dts": samples = ((Int(d[i + 4] & 1) << 6 | Int(d[i + 5] >> 2)) + 1) * 32
+		case "mp1": samples = 384
+		case "mp3": samples = d[i + 1] & 0x08 == 0 ? 576 : 1152
+		default: break
+		}
+		return Int64(samples) * 90_000 / Int64(max(rate, 1))
+	}
+
 	private static func frames(_ d: [UInt8], codec: String, final: Bool) -> (units: [(range: Range<Int>, key: Bool)], used: Int) {
 		var units: [(Range<Int>, Bool)] = []
 		var i = 0
