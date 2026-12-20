@@ -152,4 +152,33 @@ final class ContainerTests: XCTestCase {
 		XCTAssertTrue(errors.isEmpty)
 		XCTAssertEqual(StreamInfo(init: try Data(contentsOf: dir.appending(path: "init.mp4"))).codecs.count, 2)
 	}
+
+	/// Every sample file gives the bytes ffprobe finds in each of its streams, however its packets are cut.
+	func testReadersFindAllMediaBytes() async throws {
+		let ffprobe = try XCTUnwrap(Prober().binary, "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
+		for name in ["h264_dts_51.ts", "h264_ac3.m2ts", "mpeg2_ac3.mpg", "mpeg1_mp2.mpg", "divx_ac3.avi", "h264_aac.mp4", "h264_aac_frag.mp4"] {
+			let path = samples.appending(path: name).path
+			let reader = try MediaProbe.reader(path: path)
+			var mine: [Int: Int] = [:]
+			while let p = try reader.next() { mine[p.track, default: 0] += p.data.count }
+			let out = try await Prober.run(ffprobe, ["-v", "error", "-show_entries", "packet=stream_index,size", "-of", "csv=p=0", path], timeout: 60)
+			var theirs: [Int: Int] = [:]
+			for line in String(decoding: out, as: UTF8.self).split(separator: "\n") {
+				let f = line.split(separator: ",")
+				if f.count == 2, let s = Int(f[0]), let n = Int(f[1]), s < reader.file.tracks.count { theirs[s, default: 0] += n }
+			}
+			XCTAssertEqual(mine, theirs, name)
+		}
+	}
+
+	func testSeekInTransportStream() throws {
+		let source = samples.appending(path: "h264_ac3.ts")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		let reader = try MediaProbe.reader(path: source.path)
+		XCTAssertEqual(try reader.seek(to: 9.9), 8, accuracy: 0.05) // keyframes every two seconds
+		var first: Packet?
+		while let p = try reader.next(), first == nil || p.track == 0 && first?.track != 0 { first = first ?? p }
+		XCTAssertNotNil(first)
+	}
 }

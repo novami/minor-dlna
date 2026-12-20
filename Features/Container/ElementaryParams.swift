@@ -356,6 +356,21 @@ nonisolated enum ElementaryParams {
 		return nil
 	}
 
+	/// Bytes of the MPEG audio frame that starts with this 4-byte header.
+	static func mpegFrameLength(_ h: [UInt8]) -> Int {
+		let rates = [44100, 48000, 32000]
+		let kbps1 = [[0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448], [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
+		             [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]]
+		let kbps2 = [[0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256], [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+		             [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]]
+		guard h.count >= 4, h[1] & 0x06 != 0, h[2] >> 4 != 0xF, h[2] >> 4 != 0, h[2] >> 2 & 3 != 3 else { return 0 }
+		let v = Int(h[1] >> 3) & 3, layer = 4 - Int(h[1] >> 1 & 3)
+		let rate = rates[Int(h[2] >> 2) & 3] / (v == 3 ? 1 : v == 2 ? 2 : 4)
+		let kbps = (v == 3 ? kbps1 : kbps2)[layer - 1][Int(h[2] >> 4)]
+		let pad = Int(h[2] >> 1) & 1
+		return layer == 1 ? (12 * kbps * 1000 / rate + pad) * 4 : (layer == 3 && v != 3 ? 72 : 144) * kbps * 1000 / rate + pad
+	}
+
 	private static let dtsChannels = [1, 2, 2, 2, 2, 3, 3, 4, 4, 5, 6, 6, 6, 7, 8, 8]
 
 	/// Channels of the first DTS core frame.

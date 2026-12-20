@@ -92,7 +92,7 @@ nonisolated enum MP4 {
 		let units = movieDuration > 0 ? movieDuration : fragmentDuration
 		if movieScale > 0, units > 0 { file.durationMs = Int(Int64(units) * 1000 / Int64(movieScale)) }
 		if file.durationMs == nil, scanFragments, children(moov, 0..<moov.count).contains(where: { $0.type == "mvex" }) {
-			file.durationMs = (try? MP4Reader(src: src, file: file))?.durationMs
+			file.durationMs = (try? MP4Reader.open(src: src, file: file))?.durationMs
 		}
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
 		return file

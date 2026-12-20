@@ -27,6 +27,10 @@ nonisolated struct MediaTrack: Sendable, Equatable {
 	var defaultDuration: Int64?
 	/// Bytes the container removed from the start of every packet (Matroska header stripping).
 	var strippedHeader: [UInt8] = []
+	/// Bytes per block of constant-size audio (AVI): a chunk holds as many blocks as it has times this size.
+	var sampleSize = 0
+	/// The packets already have the form MPEG-TS carries: Annex B video, AAC with ADTS headers.
+	var inTransportForm = false
 	/// Colour description of the video (ITU-T H.273 numbers) when the container states one.
 	var colour: Colour?
 	/// Dolby Vision profile of the video, 0 without it.

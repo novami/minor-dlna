@@ -2,7 +2,7 @@ import Foundation
 
 /// MPEG transport streams and their Blu-ray flavour (M2TS, 192-byte packets).
 nonisolated enum MPEGTS {
-	private struct Layout {
+	struct Layout {
 		/// Bytes per packet: 188, or 192 with the 4-byte timestamp of M2TS in front.
 		let size: Int
 		/// Offset of the first packet in the file.
@@ -23,7 +23,7 @@ nonisolated enum MPEGTS {
 
 	static func sniff(_ head: [UInt8]) -> Bool { layout(head) != nil }
 
-	private static func layout(_ b: [UInt8]) -> Layout? {
+	static func layout(_ b: [UInt8]) -> Layout? {
 		for size in [188, 192] {
 			let header = size - 188
 			for o in 0..<size where b.count > o + header + 5 * size {
@@ -87,7 +87,12 @@ nonisolated enum MPEGTS {
 		guard !streams.isEmpty else { throw ContainerError.invalid("no program") }
 
 		var file = MediaFile(container: "mpegts")
-		for s in streams { if let t = track(s) { file.tracks.append(t) } }
+		for s in streams {
+			guard var t = track(s) else { continue }
+			t.timescale = 90_000
+			t.inTransportForm = true
+			file.tracks.append(t)
+		}
 		guard !file.tracks.isEmpty else { throw ContainerError.invalid("no streams") }
 
 		// As ffprobe: from the earliest first timestamp to the end of the last frame of any stream.

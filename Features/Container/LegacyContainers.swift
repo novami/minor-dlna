@@ -32,8 +32,11 @@ nonisolated enum LegacyContainers {
 		let head = try src.read(0, min(Int(src.size), 1 << 20))
 		var seconds = 0.0
 		for top in riff(head, 12..<head.count) where top.id == "LIST:hdrl" {
+			var number = 0
 			for s in riff(head, top.data) where s.id == "LIST:strl" {
-				let (track, secs) = stream(head, s.data)
+				var (track, secs) = stream(head, s.data)
+				track.id = number
+				number += 1
 				if track.kind != .other { file.tracks.append(track) }
 				seconds = max(seconds, secs)
 			}
@@ -55,6 +58,10 @@ nonisolated enum LegacyContainers {
 				scale = max(Int(Array(d[20..<24].reversed()).bigEndian), 1)
 				rate = Int(Array(d[24..<28].reversed()).bigEndian)
 				length = Int(Array(d[32..<36].reversed()).bigEndian)
+				// Times of the samples count in 1/rate seconds, a sample lasting scale of them.
+				t.timescale = max(rate, 1)
+				t.defaultDuration = rate > 0 ? Int64(scale) * 1_000_000_000 / Int64(rate) : nil
+				t.sampleSize = d.count >= 48 ? Int(Array(d[44..<48].reversed()).bigEndian) : 0
 			} else if c.id == "strf" {
 				if type == "vids", d.count >= 20 {
 					t.kind = .video

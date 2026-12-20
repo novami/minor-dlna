@@ -16,7 +16,7 @@ nonisolated final class TSRemuxer {
 		guard !tracks.isEmpty, let mux = TSMuxer(selected: tracks.map { ($0, source.file.tracks[$0].codec) }) else { throw ContainerError.unsupported }
 		muxer = mux
 		inter = Interleaver(source: source, tracks: tracks)
-		for t in tracks.map({ source.file.tracks[$0] }) {
+		for t in tracks.map({ source.file.tracks[$0] }) where !t.inTransportForm {
 			if t.kind == .video, t.codec == "h264" || t.codec == "hevc" {
 				guard let a = Bitstream.AnnexB(codec: t.codec, config: t.codecPrivate) else { throw ContainerError.unsupported }
 				annexB = a

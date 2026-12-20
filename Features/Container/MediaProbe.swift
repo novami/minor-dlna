@@ -27,9 +27,12 @@ nonisolated enum MediaProbe {
 
 	/// A packet reader for the file, ContainerError.unsupported when no reader handles its format yet.
 	static func reader(path: String) throws -> PacketSource {
-		let head = try ByteSource(path: path).read(0, 16)
+		let head = try ByteSource(path: path).read(0, 4096)
 		if Matroska.sniff(head) { return try MatroskaReader(path: path) }
-		if MP4.sniff(head) { return try MP4Reader(path: path) }
+		if MP4.sniff(head) { return try MP4Reader.open(path: path) }
+		if LegacyContainers.sniffAVI(head) { return try AVIReader.open(path: path) }
+		if MPEGTS.sniff(head) { return try TSReader(path: path) }
+		if LegacyContainers.sniffPS(head) { return try PSReader(path: path) }
 		throw ContainerError.unsupported
 	}
 }
