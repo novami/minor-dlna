@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Measures the media pipeline on build/samples (see make-samples.sh) and writes build/benchmark/<label>.tsv.
 
-Backend "ffmpeg" runs the bundled ffmpeg/ffprobe with the same arguments as the app. Other backends are
-added with the Swift pipeline so the same scenarios and samples give a before/after table.
-Usage: Scripts/benchmark.py [--label baseline] [--runs 3] [--only scenario,...]
+Backend "ffmpeg" runs the bundled ffmpeg/ffprobe with the same arguments as the app. Backend "native" builds
+Scripts/native-tool.swift with the app's own container code and runs the scenarios it covers, so the same samples
+give a before/after table.
+Usage: Scripts/benchmark.py [--label baseline] [--backend ffmpeg|native] [--runs 3] [--only scenario,...]
 """
 import argparse, os, resource, shutil, statistics, subprocess, sys, tempfile, time
 
@@ -116,16 +117,47 @@ def run_once(cmd, hls_dir=None):
     return first, wall, ru.ru_utime + ru.ru_stime, ru.ru_maxrss / 1e6, size, p.returncode
 
 
+NATIVE = os.path.join(ROOT, "build", "benchmark", "native-tool")
+NATIVE_SOURCES = ["Features/Container", "Features/Media/Probe.swift", "Core/Server/FFmpegTools.swift"]
+
+
+def build_native():
+    files = []
+    for p in NATIVE_SOURCES:
+        path = os.path.join(ROOT, p)
+        files += sorted(os.path.join(path, f) for f in os.listdir(path)) if os.path.isdir(path) else [path]
+    os.makedirs(os.path.dirname(NATIVE), exist_ok=True)
+    # Several files need the entry point to be called main.swift.
+    main = os.path.join(os.path.dirname(NATIVE), "main.swift")
+    shutil.copyfile(os.path.join(ROOT, "Scripts", "native-tool.swift"), main)
+    subprocess.run(["swiftc", "-O", "-o", NATIVE, *files, main], check=True)
+
+
+def native_command(name, sample):
+    f = S(sample)
+    if name == "probe":
+        return [NATIVE, "probe", f]
+    if name == "ts_copy":
+        return [NATIVE, "ts", f]
+    if name == "ts_copy_seek":
+        return [NATIVE, "ts", f, "8"]
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--backend", default="ffmpeg", choices=["ffmpeg", "native"])
     ap.add_argument("--label", default="baseline")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--only", default="")
     a = ap.parse_args()
     only = set(filter(None, a.only.split(",")))
-    for tool in (FFMPEG, FFPROBE):
-        if not os.path.exists(tool):
-            sys.exit(f"missing {tool}: run Scripts/build-ffmpeg.sh")
+    if a.backend == "native":
+        build_native()
+    else:
+        for tool in (FFMPEG, FFPROBE):
+            if not os.path.exists(tool):
+                sys.exit(f"missing {tool}: run Scripts/build-ffmpeg.sh")
     os.makedirs(os.path.join(ROOT, "build", "benchmark"), exist_ok=True)
     out = os.path.join(ROOT, "build", "benchmark", f"{a.label}.tsv")
     rows = [("scenario", "sample", "first_byte_s", "wall_s", "cpu_s", "rss_mb", "out_mb", "ok")]
@@ -139,10 +171,15 @@ def main():
         for _ in range(a.runs):
             d = tempfile.mkdtemp(prefix="bench") if name.startswith("hls") else None
             try:
-                res.append(run_once(build(None, d), d))
+                cmd = native_command(name, sample) if a.backend == "native" else build(None, d)
+                if cmd is None:
+                    break
+                res.append(run_once(cmd, d))
             finally:
                 if d:
                     shutil.rmtree(d, ignore_errors=True)
+        if not res:
+            continue
         ok = all(r[5] == 0 and r[4] > 0 for r in res)
         med = lambda i: statistics.median(r[i] if r[i] is not None else float("nan") for r in res)
         rows.append((name, sample, f"{med(0):.3f}", f"{med(1):.3f}", f"{med(2):.3f}", f"{med(3):.0f}", f"{med(4) / 1e6:.2f}", "ok" if ok else "FAIL"))

@@ -101,36 +101,39 @@ nonisolated final class TSMuxer {
 	/// Writes one access unit or audio frame. Times are in 90 kHz ticks and not negative.
 	func write(stream n: Int, payload: [UInt8], pts: Int64, dts: Int64, keyframe: Bool) -> [UInt8] {
 		var out: [UInt8] = []
+		out.reserveCapacity(payload.count + payload.count / 180 * 4 + 1024)
 		if lastPSI == nil || dts - (lastPSI ?? 0) >= psiInterval || (keyframe && streams[n].video && dts - (lastPSI ?? 0) >= psiInterval / 2) {
 			out += tables()
 			lastPSI = dts
 		}
-		let s = streams[n]
+		let pid = streams[n].pid
+		let video = streams[n].video
 		let withDTS = dts != pts
-		var pes: [UInt8] = [0, 0, 1, s.streamID]
 		let headerLen = withDTS ? 10 : 5
 		let total = 3 + headerLen + payload.count
-		pes += s.video || total > 0xFFFF ? [0, 0] : [UInt8(total >> 8), UInt8(total & 0xFF)]
-		pes += [0x84, withDTS ? 0xC0 : 0x80, UInt8(headerLen)]
-		pes += Self.timestamp(pts, prefix: withDTS ? 3 : 2)
-		if withDTS { pes += Self.timestamp(dts, prefix: 1) }
-		pes += payload
+		var head: [UInt8] = [0, 0, 1, streams[n].streamID]
+		head += video || total > 0xFFFF ? [0, 0] : [UInt8(total >> 8), UInt8(total & 0xFF)]
+		head += [0x84, withDTS ? 0xC0 : 0x80, UInt8(headerLen)]
+		head += Self.timestamp(pts, prefix: withDTS ? 3 : 2)
+		if withDTS { head += Self.timestamp(dts, prefix: 1) }
+		let size = head.count + payload.count
 
-		var p = 0
+		var p = 0 // position in the PES packet: its header, then the payload
 		var first = true
-		while p < pes.count {
+		var counter = streams[n].counter
+		while p < size {
 			var af: [UInt8]?
-			if first, s.pid == pcrPID, lastPCR == nil || dts - (lastPCR ?? 0) >= pcrInterval {
+			if first, pid == pcrPID, lastPCR == nil || dts - (lastPCR ?? 0) >= pcrInterval {
 				let pcr = max(dts, 0) * 300
 				let base = pcr / 300, ext = pcr % 300
-				af = [UInt8(keyframe && s.video ? 0x50 : 0x10), UInt8(base >> 25 & 0xFF), UInt8(base >> 17 & 0xFF), UInt8(base >> 9 & 0xFF),
+				af = [UInt8(keyframe && video ? 0x50 : 0x10), UInt8(base >> 25 & 0xFF), UInt8(base >> 17 & 0xFF), UInt8(base >> 9 & 0xFF),
 				      UInt8(base >> 1 & 0xFF), UInt8((base & 1) << 7 | 0x7E | (ext >> 8)), UInt8(ext & 0xFF)]
 				lastPCR = dts
-			} else if first, keyframe, s.video {
+			} else if first, keyframe, video {
 				af = [0x40]
 			}
 			let capacity = 184 - (af.map { $0.count + 1 } ?? 0)
-			let take = min(capacity, pes.count - p)
+			let take = min(capacity, size - p)
 			var field = af
 			if take < capacity {
 				// The last packet is padded with stuffing in the adaptation field.
@@ -142,25 +145,30 @@ nonisolated final class TSMuxer {
 					field = stuffing == 1 ? [] : [0x00] + [UInt8](repeating: 0xFF, count: stuffing - 2)
 				}
 			}
-			var head: [UInt8] = [0x47, (first ? 0x40 : 0) | UInt8(s.pid >> 8), UInt8(s.pid & 0xFF)]
+			out.append(0x47)
+			out.append((first ? 0x40 : 0) | UInt8(pid >> 8))
+			out.append(UInt8(pid & 0xFF))
 			if let f = field {
-				head.append(0x30 | UInt8(streams[n].counter & 15))
-				head.append(UInt8(f.count))
-				head += f
+				out.append(0x30 | UInt8(counter & 15))
+				out.append(UInt8(f.count))
+				out += f
 			} else {
-				head.append(0x10 | UInt8(streams[n].counter & 15))
+				out.append(0x10 | UInt8(counter & 15))
 			}
-			out += head
-			out += pes[p..<p + take]
+			// The bytes come from the PES header while it lasts, then from the payload.
+			if p < head.count {
+				let h = min(take, head.count - p)
+				out += head[p..<p + h]
+				out += payload[0..<take - h]
+			} else {
+				out += payload[p - head.count..<p - head.count + take]
+			}
+			counter += 1
 			p += take
 			first = false
-			bump(streamIndex: s)
 		}
+		streams[n].counter = counter
 		return out
-	}
-
-	private func bump(streamIndex s: Stream) {
-		if let i = streams.firstIndex(where: { $0.pid == s.pid }) { streams[i].counter += 1 }
 	}
 
 	private static func timestamp(_ t: Int64, prefix: UInt8) -> [UInt8] {
