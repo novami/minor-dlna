@@ -3,6 +3,7 @@ import Foundation
 // Command line front end of the app's own media code, for Scripts/benchmark.py:
 //   native-tool probe FILE        prints the probe result as JSON
 //   native-tool ts FILE [SECONDS] writes the file as MPEG-TS to standard output, from the keyframe at or before SECONDS
+//   native-tool mp4 FILE [SECONDS] [FRAGMENT] writes it as fragmented MP4, a fragment lasting FRAGMENT seconds at least
 let args = CommandLine.arguments
 guard args.count >= 3 else { exit(2) }
 do {
@@ -16,6 +17,13 @@ do {
 		let remux = try TSRemuxer(source: reader)
 		let out = FileHandle.standardOutput
 		while let chunk = try remux.next() { try out.write(contentsOf: chunk) }
+	case "mp4":
+		let reader = try MediaProbe.reader(path: args[2])
+		if args.count > 3, let t = Double(args[3]), t > 0 { _ = try reader.seek(to: t) }
+		let remux = try FMP4Remuxer(source: reader, minDuration: args.count > 4 ? Double(args[4]) ?? 0 : 0)
+		let out = FileHandle.standardOutput
+		try out.write(contentsOf: remux.initSegment)
+		while let f = try remux.next() { try out.write(contentsOf: f.data) }
 	default:
 		exit(2)
 	}

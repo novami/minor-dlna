@@ -172,6 +172,12 @@ nonisolated enum MP4 {
 			if fourcc == "encv", let f = kid("sinf").flatMap({ frma($0) }) { fourcc = f }
 			t.codec = videoCodec(fourcc, esds: kid("esds"))
 			t.codecPrivate = kid("avcC") ?? kid("hvcC") ?? kid("av1C") ?? kid("vpcC") ?? kid("esds").flatMap { decoderConfig($0)?.specific } ?? []
+			if let c = kid("colr"), c.count >= 11, String(decoding: c[0..<4], as: UTF8.self) == "nclx" {
+				t.colour = MediaTrack.Colour(primaries: Int(c[4]) << 8 | Int(c[5]), transfer: Int(c[6]) << 8 | Int(c[7]),
+				                             matrix: Int(c[8]) << 8 | Int(c[9]), fullRange: c[10] & 0x80 != 0)
+			}
+			if let c = kid("dvcC") ?? kid("dvvC"), c.count >= 4 { t.dolbyVisionProfile = Int(c[2] >> 1) }
+			if (t.colour?.transfer ?? 2) <= 2, let c = ElementaryParams.colour(codec: t.codec, config: t.codecPrivate), c.transfer > 2 { t.colour = c }
 			switch t.codec {
 			case "h264": t.pixFmt = VideoParams.avcC(t.codecPrivate) ?? "yuv420p"
 			case "hevc": t.pixFmt = VideoParams.hvcC(t.codecPrivate) ?? "yuv420p"

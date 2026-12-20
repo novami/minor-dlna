@@ -27,6 +27,17 @@ nonisolated struct MediaTrack: Sendable, Equatable {
 	var defaultDuration: Int64?
 	/// Bytes the container removed from the start of every packet (Matroska header stripping).
 	var strippedHeader: [UInt8] = []
+	/// Colour description of the video (ITU-T H.273 numbers) when the container states one.
+	var colour: Colour?
+	/// Dolby Vision profile of the video, 0 without it.
+	var dolbyVisionProfile = 0
+
+	struct Colour: Sendable, Equatable {
+		var primaries = 2
+		var transfer = 2
+		var matrix = 2
+		var fullRange = false
+	}
 }
 
 /// What a container says about itself, without reading any media data.

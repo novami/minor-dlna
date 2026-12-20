@@ -23,6 +23,19 @@ nonisolated struct HDR: Sendable, Equatable {
 		if isDV5 { transfer = "smpte2084" } // its base layer is IPT-PQ, tagged unspecified or not at all
 	}
 
+	/// From what the container says about its first video track. HDR10 and HLG are PQ and HLG transfer
+	/// characteristics, 16 and 18 of ITU-T H.273.
+	init(_ file: MediaFile) {
+		guard let v = file.firstVideo.map({ file.tracks[$0] }) else { return }
+		dvProfile = v.dolbyVisionProfile
+		switch v.colour?.transfer {
+		case 16: transfer = "smpte2084"
+		case 18: transfer = "arib-std-b67"
+		default: break
+		}
+		if isDV5 { transfer = "smpte2084" }
+	}
+
 	init(transfer: String? = nil, dvProfile: Int = 0) {
 		self.transfer = transfer
 		self.dvProfile = dvProfile
@@ -30,7 +43,9 @@ nonisolated struct HDR: Sendable, Equatable {
 }
 
 nonisolated extension Transcoder {
+	/// The dynamic range of the file, read by the app's own container readers; ffprobe only for other formats.
 	func probeHDR(_ path: String) async -> HDR {
+		if let file = try? MediaProbe.probe(path: path) { return HDR(file) }
 		guard let ffprobe else { return HDR() }
 		await probes.wait()
 		defer { probes.signal() }

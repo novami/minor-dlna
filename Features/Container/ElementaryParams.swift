@@ -123,6 +123,162 @@ nonisolated enum ElementaryParams {
 		return VideoSize(width: w, height: h, pixFmt: VideoParams.pixFmt(chroma: chroma, depth: min(depth, 16)))
 	}
 
+	// MARK: Colour description (VUI)
+
+	/// The colour description in the video usability information of an H.264 or HEVC stream, from the parameter
+	/// sets of its configuration record.
+	static func colour(codec: String, config: [UInt8]) -> MediaTrack.Colour? {
+		if codec == "h264", config.count > 8, config[0] == 1, config[5] & 0x1F >= 1 {
+			let n = Int(config[6]) << 8 | Int(config[7])
+			guard n > 1, 8 + n <= config.count else { return nil }
+			return h264Colour(sps: Array(config[8..<8 + n]))
+		}
+		if codec == "hevc", config.count > 23, config[0] == 1 {
+			var c = Cursor(config, from: 22)
+			guard let arrays = try? c.u8() else { return nil }
+			for _ in 0..<arrays {
+				guard let type = try? c.u8(), let count = try? c.u16() else { return nil }
+				for _ in 0..<count {
+					guard let n = try? c.u16(), let nal = try? c.take(n) else { return nil }
+					if type & 0x3F == 33 { return hevcColour(sps: nal) }
+				}
+			}
+		}
+		return nil
+	}
+
+	private static func vui(_ r: inout BitReader) -> MediaTrack.Colour? {
+		if r.bits(1) == 1, r.bits(8) == 255 { _ = r.bits(32) } // aspect ratio
+		if r.bits(1) == 1 { _ = r.bits(1) } // overscan
+		guard r.bits(1) == 1 else { return nil }
+		_ = r.bits(3)
+		let full = r.bits(1) == 1
+		guard r.bits(1) == 1 else { return nil }
+		return MediaTrack.Colour(primaries: r.bits(8), transfer: r.bits(8), matrix: r.bits(8), fullRange: full)
+	}
+
+	static func h264Colour(sps nal: [UInt8]) -> MediaTrack.Colour? {
+		guard nal.count > 4 else { return nil }
+		var r = BitReader(nal: Array(nal.dropFirst()))
+		let profile = r.bits(8)
+		_ = r.bits(16)
+		_ = r.ue()
+		var chroma = 1
+		if [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].contains(profile) {
+			chroma = r.ue()
+			if chroma == 3 { _ = r.bits(1) }
+			_ = r.ue()
+			_ = r.ue()
+			_ = r.bits(1)
+			if r.bits(1) == 1 {
+				for i in 0..<(chroma != 3 ? 8 : 12) where r.bits(1) == 1 { skipScalingList(&r, i < 6 ? 16 : 64) }
+			}
+		}
+		_ = r.ue()
+		let pocType = r.ue()
+		if pocType == 0 {
+			_ = r.ue()
+		} else if pocType == 1 {
+			_ = r.bits(1)
+			_ = r.se()
+			_ = r.se()
+			let n = r.ue()
+			guard n < 256 else { return nil }
+			for _ in 0..<n { _ = r.se() }
+		}
+		_ = r.ue()
+		_ = r.bits(1)
+		_ = r.ue()
+		_ = r.ue()
+		let frameMbsOnly = r.bits(1)
+		if frameMbsOnly == 0 { _ = r.bits(1) }
+		_ = r.bits(1)
+		if r.bits(1) == 1 { for _ in 0..<4 { _ = r.ue() } }
+		return r.bits(1) == 1 ? vui(&r) : nil
+	}
+
+	static func hevcColour(sps nal: [UInt8]) -> MediaTrack.Colour? {
+		guard nal.count > 8 else { return nil }
+		var r = BitReader(nal: Array(nal.dropFirst(2)))
+		_ = r.bits(4)
+		let subLayers = r.bits(3)
+		_ = r.bits(1)
+		_ = r.bits(96)
+		var profilePresent: [Bool] = [], levelPresent: [Bool] = []
+		for _ in 0..<subLayers {
+			profilePresent.append(r.bits(1) == 1)
+			levelPresent.append(r.bits(1) == 1)
+		}
+		if subLayers > 0 { for _ in subLayers..<8 { _ = r.bits(2) } }
+		for i in 0..<subLayers {
+			if profilePresent[i] { _ = r.bits(88) }
+			if levelPresent[i] { _ = r.bits(8) }
+		}
+		_ = r.ue()
+		if r.ue() == 3 { _ = r.bits(1) }
+		_ = r.ue()
+		_ = r.ue()
+		if r.bits(1) == 1 { for _ in 0..<4 { _ = r.ue() } }
+		_ = r.ue()
+		_ = r.ue()
+		let pocBits = r.ue() + 4
+		let ordering = r.bits(1) == 1
+		for _ in (ordering ? 0 : subLayers)...subLayers { for _ in 0..<3 { _ = r.ue() } }
+		for _ in 0..<6 { _ = r.ue() }
+		if r.bits(1) == 1, r.bits(1) == 1 { // scaling lists
+			for size in 0..<4 {
+				for matrix in stride(from: 0, to: 6, by: size == 3 ? 3 : 1) {
+					_ = matrix
+					if r.bits(1) == 0 {
+						_ = r.ue()
+					} else {
+						if size > 1 { _ = r.se() }
+						for _ in 0..<min(64, 1 << (4 + size * 2)) { _ = r.se() }
+					}
+				}
+			}
+		}
+		_ = r.bits(2) // amp, sao
+		if r.bits(1) == 1 {
+			_ = r.bits(8)
+			_ = r.ue()
+			_ = r.ue()
+			_ = r.bits(1)
+		}
+		let sets = r.ue()
+		guard sets <= 64 else { return nil }
+		var deltas: [Int] = []
+		for i in 0..<sets {
+			var count = 0
+			if i != 0, r.bits(1) == 1 {
+				if i == sets { _ = r.ue() }
+				_ = r.bits(1)
+				_ = r.ue()
+				let reference = deltas.last ?? 0
+				for _ in 0...reference where r.bits(1) == 1 || r.bits(1) == 1 { count += 1 }
+			} else {
+				let negative = r.ue(), positive = r.ue()
+				guard negative < 32, positive < 32 else { return nil }
+				for _ in 0..<(negative + positive) {
+					_ = r.ue()
+					_ = r.bits(1)
+				}
+				count = negative + positive
+			}
+			deltas.append(count)
+		}
+		if r.bits(1) == 1 {
+			let n = r.ue()
+			guard n <= 32 else { return nil }
+			for _ in 0..<n {
+				_ = r.bits(pocBits)
+				_ = r.bits(1)
+			}
+		}
+		_ = r.bits(2)
+		return r.bits(1) == 1 ? vui(&r) : nil
+	}
+
 	// MARK: MPEG-2 and MPEG-4 part 2
 
 	/// Sequence header of MPEG-1/2 video.

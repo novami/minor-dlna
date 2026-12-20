@@ -53,7 +53,9 @@ nonisolated final class Transcoder: Sendable {
 
 	/// The keyframe at or before t. A copied stream starts there; the other one is cut to match.
 	func keyframe(_ path: String, before t: Double) async -> Double {
-		guard t > 0, let ffprobe else { return max(t, 0) }
+		guard t > 0 else { return 0 }
+		if let k = await NativeRemux.keyframe(path: path, before: t) { return k }
+		guard let ffprobe else { return t }
 		await probes.wait()
 		defer { probes.signal() }
 		let interval = String(format: "%.3f%%%.3f", max(t - 20, 0), t + 0.001)

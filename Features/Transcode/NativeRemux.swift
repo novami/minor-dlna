@@ -1,25 +1,42 @@
 import Foundation
 
-/// A stream of a file whose video and audio go into MPEG-TS unchanged, made by the app's own readers and muxer.
+/// A stream of a file whose video and audio are copied: MPEG-TS for TVs or fragmented MP4 for web players, made by
+/// the app's own readers and muxers.
 nonisolated final class NativeRemux: @unchecked Sendable {
+	enum Kind { case transportStream, fragmentedMP4 }
+
 	/// Where the stream starts, in seconds: the keyframe at or before the requested time.
 	let start: Double
-	private let remuxer: TSRemuxer
+	private let produce: () throws -> [UInt8]?
 	private let queue = DispatchQueue(label: "remux", qos: .userInitiated)
 
-	private init(remuxer: TSRemuxer, start: Double) {
-		self.remuxer = remuxer
+	private init(start: Double, produce: @escaping () throws -> [UInt8]?) {
 		self.start = start
+		self.produce = produce
 	}
 
 	/// nil when the app cannot do this file itself (unknown container, a codec that needs converting).
-	static func open(path: String, start: Double) async -> NativeRemux? {
+	static func open(path: String, start: Double, kind: Kind = .transportStream) async -> NativeRemux? {
 		await withCheckedContinuation { cont in
 			DispatchQueue.global(qos: .userInitiated).async {
 				do {
 					let reader = try MediaProbe.reader(path: path)
 					let actual = start > 0 ? try reader.seek(to: start) : 0
-					cont.resume(returning: NativeRemux(remuxer: try TSRemuxer(source: reader), start: actual))
+					switch kind {
+					case .transportStream:
+						let remux = try TSRemuxer(source: reader)
+						cont.resume(returning: NativeRemux(start: actual) { try remux.next() })
+					case .fragmentedMP4:
+						let remux = try FMP4Remuxer(source: reader, minDuration: 0)
+						var sentInit = false
+						cont.resume(returning: NativeRemux(start: actual) {
+							if !sentInit {
+								sentInit = true
+								return remux.initSegment
+							}
+							return try remux.next()?.data
+						})
+					}
 				} catch {
 					AppLog.transcode.debug("native remux not possible: \(String(describing: error), privacy: .public)")
 					cont.resume(returning: nil)
@@ -28,10 +45,19 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 		}
 	}
 
+	/// The keyframe at or before the time, nil when the file is not one the app reads.
+	static func keyframe(path: String, before t: Double) async -> Double? {
+		await withCheckedContinuation { cont in
+			DispatchQueue.global(qos: .userInitiated).async {
+				cont.resume(returning: try? MediaProbe.reader(path: path).seek(to: t))
+			}
+		}
+	}
+
 	/// The next piece of the stream, nil at the end. Reading and muxing run off the cooperative pool.
 	func next() async throws -> [UInt8]? {
 		try await withCheckedThrowingContinuation { cont in
-			queue.async { cont.resume(with: Result { try self.remuxer.next() }) }
+			queue.async { cont.resume(with: Result { try self.produce() }) }
 		}
 	}
 }

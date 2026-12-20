@@ -145,7 +145,16 @@ nonisolated enum Matroska {
 				for x in EBML.children(v) {
 					if x.id == 0xB0 { t.width = Int(clamping: EBML.uint(v[x.data])) }
 					if x.id == 0xBA { t.height = Int(clamping: EBML.uint(v[x.data])) }
+					if x.id == 0x55B0 { t.colour = colour(Array(v[x.data])) }
 				}
+			case 0x41E4: // BlockAdditionMapping: Dolby Vision configuration
+				let m = Array(d)
+				var type: UInt64 = 0, extra: [UInt8] = []
+				for x in EBML.children(m) {
+					if x.id == 0x41E7 { type = EBML.uint(m[x.data]) }
+					if x.id == 0x41ED { extra = Array(m[x.data]) }
+				}
+				if type == 0x6476_4343 || type == 0x6476_7643, extra.count >= 4 { t.dolbyVisionProfile = Int(extra[2] >> 1) }
 			case 0xE1:
 				let a = Array(d)
 				for x in EBML.children(a) {
@@ -159,8 +168,26 @@ nonisolated enum Matroska {
 		let named = CodecNames.matroska(codecID, private: t.codecPrivate, bitDepth: bitDepth)
 		t.codec = named.name
 		t.kind = type == 1 ? .video : type == 2 ? .audio : type == 17 ? .subtitle : .other
-		if t.kind == .video { t.pixFmt = pixFmt(t) }
+		if t.kind == .video {
+			t.pixFmt = pixFmt(t)
+			if (t.colour?.transfer ?? 2) <= 2, let c = ElementaryParams.colour(codec: t.codec, config: t.codecPrivate), c.transfer > 2 { t.colour = c }
+		}
 		return t
+	}
+
+	private static func colour(_ b: [UInt8]) -> MediaTrack.Colour {
+		var c = MediaTrack.Colour()
+		for x in EBML.children(b) {
+			let v = Int(clamping: EBML.uint(b[x.data]))
+			switch x.id {
+			case 0x55B1: c.matrix = v
+			case 0x55BA: c.transfer = v
+			case 0x55BB: c.primaries = v
+			case 0x55B9: c.fullRange = v == 2
+			default: break
+			}
+		}
+		return c
 	}
 
 	/// The bytes of a "header stripping" content compression (algorithm 3), the only one in use.

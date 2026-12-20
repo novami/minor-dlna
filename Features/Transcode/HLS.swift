@@ -8,7 +8,7 @@ actor HLSSessions {
 
 	private struct Session {
 		var dir: URL
-		var process: Process
+		var worker: HLSWorker
 		var info: TranscodeSession
 		var last: ContinuousClock.Instant
 	}
@@ -34,13 +34,34 @@ actor HLSSessions {
 	/// as a file tagged only in its bitstream would otherwise reach the player marked SDR; Dolby Vision profile 5
 	/// is copied as dvh1 with its configuration box, which a player needs to show it at all.
 	func start(_ o: CatalogObject, path: String, plan p: Plan, from start: Double, hdr: HDR, client: String) async throws(StartError) -> String {
-		guard let ffmpeg = transcoder.ffmpeg else { throw .failed("chybí ffmpeg") }
+		let native = p.video == .copy && (p.audio == .copy || p.audio == nil)
+		guard native || transcoder.ffmpeg != nil else { throw .failed("chybí ffmpeg") }
 		guard let lease = await transcoder.acquire() else { throw .busy }
 		let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
 		let dir = root.appending(path: token)
 		do {
 			try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
 		} catch { throw .failed(error.localizedDescription) }
+
+		// Copied video and audio are cut into segments by the app itself; anything else, or a file it cannot read, goes to ffmpeg.
+		if native, !hdr.isDV5 {
+			let info = TranscodeSession(title: o.title, client: client, plan: p.key)
+			let held = Mutex<Transcoder.Lease?>(lease)
+			if let worker = await NativeHLS.start(path: path, from: start, hdr: hdr, dir: dir, finished: { [transcoder] in
+				transcoder.untrack(info.id)
+				held.withLock { $0 = nil }
+			}) {
+				transcoder.track(info)
+				AppLog.transcode.info("hls \(o.title, privacy: .private) [\(p.key) from \(Int(start)) s to \(client)] (own muxer)")
+				sessions[token] = Session(dir: dir, worker: worker, info: info, last: .now)
+				startReaper()
+				return token
+			}
+		}
+		guard let ffmpeg = transcoder.ffmpeg else {
+			try? FileManager.default.removeItem(at: dir)
+			throw .failed("chybí ffmpeg")
+		}
 
 		var a = Transcoder.baseArgs(p, path: path, start: start,
 		                            decodesInHardware: Transcoder.decodesInHardware(o), throttle: true)
@@ -78,13 +99,17 @@ actor HLSSessions {
 		transcoder.track(info)
 		AppLog.transcode.info("hls \(title, privacy: .private)")
 		AppLog.transcode.debug("ffmpeg \(a.joined(separator: " "), privacy: .private)")
-		sessions[token] = Session(dir: dir, process: proc, info: info, last: .now)
+		sessions[token] = Session(dir: dir, worker: ProcessWorker(proc), info: info, last: .now)
+		startReaper()
+		return token
+	}
+
+	private func startReaper() {
 		if reaper == nil {
 			reaper = Task { [weak self] in
 				while !Task.isCancelled, await self?.reap() == true { try? await Task.sleep(for: .seconds(15)) }
 			}
 		}
-		return token
 	}
 
 	/// Ends a session at once (the player closed or seeked elsewhere).
@@ -108,10 +133,10 @@ actor HLSSessions {
 	}
 
 	/// Whether ffmpeg of the session still runs.
-	func running(_ token: String) -> Bool { sessions[token]?.process.isRunning ?? false }
+	func running(_ token: String) -> Bool { sessions[token]?.worker.isRunning ?? false }
 
 	private func close(_ s: Session) {
-		if s.process.isRunning { s.process.terminate() }
+		s.worker.stop()
 		transcoder.untrack(s.info.id)
 		let dir = s.dir
 		// ffmpeg may still write for a moment after the signal.

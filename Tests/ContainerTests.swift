@@ -66,6 +66,14 @@ final class ContainerTests: XCTestCase {
 		}
 	}
 
+	func testHDRFromBitstream() throws {
+		let source = samples.appending(path: "hevc10_eac3_hdr.mkv")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		// The container states no colours; the stream's own usability information says PQ.
+		XCTAssertEqual(HDR(try MediaProbe.probe(path: source.path)).transfer, "smpte2084")
+		XCTAssertNil(HDR(try MediaProbe.probe(path: samples.appending(path: "h264_aac.mkv").path)).transfer)
+	}
+
 	func testDecodeTimesOfBFrames() {
 		// Decode order I0 P3 B1 B2 P6 B4 B5 in 40 ms frames: the decode times rise by a frame and never pass the presentation times.
 		var dt = DecodeTimes<Int>()
@@ -118,5 +126,30 @@ final class ContainerTests: XCTestCase {
 		XCTAssertEqual(a[1]?.count, b[1]?.count)
 		let r = try MediaProbe.reader(path: mp4.path)
 		XCTAssertEqual(try r.seek(to: 7.9), 6, accuracy: 0.1) // keyframes every two seconds from 0, the first audio shift apart
+	}
+
+	/// The segments of an HLS session play back to back, and the playlist lists all of them.
+	func testNativeHLSSession() async throws {
+		let source = samples.appending(path: "h264_aac.mkv")
+		let ffmpeg = try XCTUnwrap(Thumbnails.findFFmpeg(), "build the bundled ffmpeg first: Scripts/build-ffmpeg.sh")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
+		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let started = await NativeHLS.start(path: source.path, from: 0, hdr: HDR(), dir: dir) {}
+		let worker = try XCTUnwrap(started)
+		for _ in 0..<100 where worker.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+		XCTAssertFalse(worker.isRunning)
+		let list = try String(contentsOf: dir.appending(path: "index.m3u8"), encoding: .utf8)
+		XCTAssertTrue(list.contains("#EXT-X-ENDLIST") && list.contains("#EXT-X-MAP:URI=\"init.mp4\""))
+		let names = list.split(separator: "\n").filter { $0.hasSuffix(".m4s") }.map(String.init)
+		XCTAssertEqual(names.count, 5) // 20 s in segments of at least 4 s
+		var all = try Data(contentsOf: dir.appending(path: "init.mp4"))
+		for n in names { all.append(try Data(contentsOf: dir.appending(path: n))) }
+		let whole = dir.appending(path: "all.mp4")
+		try all.write(to: whole)
+		let errors = try await Prober.run(ffmpeg, ["-v", "error", "-i", whole.path, "-f", "null", "-"], timeout: 60)
+		XCTAssertTrue(errors.isEmpty)
+		XCTAssertEqual(StreamInfo(init: try Data(contentsOf: dir.appending(path: "init.mp4"))).codecs.count, 2)
 	}
 }
