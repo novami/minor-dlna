@@ -194,7 +194,7 @@ nonisolated extension VC1Decoder {
 			quantized[i] = v
 		}
 		quantized[0] = dc * Int32(dcStep)
-		workspace = quantized
+		for i in 0..<64 { workspace[i] = quantized[i] }
 		VC1Transform.inverse(&workspace, width: 8, height: 8)
 		storeIntra(position)
 	}
@@ -209,19 +209,11 @@ nonisolated extension VC1Decoder {
 			intraBlockMap[blockIndex(p)] = true
 			return
 		}
-		switch p.plane {
-		case 0: write(&current.y, stride: current.yStride, p, offset)
-		case 1: write(&current.u, stride: current.cStride, p, offset)
-		default: write(&current.v, stride: current.cStride, p, offset)
-		}
-	}
-
-	private func write(_ plane: inout [UInt8], stride: Int, _ p: VC1BlockPosition, _ offset: Int32) {
-		for r in 0..<8 {
-			let row = destinationRow(p, r) * stride + p.x * 8
-			for c in 0..<8 {
-				let v = workspace[r * 8 + c] + offset
-				plane[row + c] = UInt8(max(0, min(255, v)))
+		let stride = p.plane == 0 ? current.yStride : current.cStride
+		workspace.withUnsafeBufferPointer { residual in
+			current.withPlane(p.plane) { pixels in
+				guard let residual = residual.baseAddress else { return }
+				for r in 0..<8 { Self.writeSamples(pixels + destinationRow(p, r) * stride + p.x * 8, residual + r * 8, width: 8, add: offset) }
 			}
 		}
 	}

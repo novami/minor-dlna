@@ -95,7 +95,7 @@ nonisolated extension VC1Decoder {
 		guard data.more else { return }
 		let cbp = try readPredictedPattern()
 		let mquant = macroblockQuantizer(x: mbX, y: mbY)
-		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: (0..<6).map { (cbp >> (5 - $0)) & 1 == 1 })
+		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: Self.codedPatterns[cbp])
 	}
 
 	private func setWholeVector(_ bx: Int, _ by: Int, _ v: (Int, Int)) {

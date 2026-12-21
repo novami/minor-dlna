@@ -61,6 +61,8 @@ nonisolated final class VC1Decoder {
 	var fieldTxMB: [Bool] = []
 	/// Macroblock type of an interlaced frame P picture: 0 1-MV, 1 2 field MV, 2 4 frame MV, 3 4 field MV, 4 intra, 255 not decoded yet.
 	var mbKind: [UInt8] = []
+	/// The first prediction of a macroblock that is predicted from two pictures, all three planes.
+	var savedPart = [UInt8](repeating: 0, count: 384)
 	var workspace = [Int32](repeating: 0, count: 64)
 	var quantized = [Int32](repeating: 0, count: 64)
 
@@ -69,6 +71,8 @@ nonisolated final class VC1Decoder {
 	static let intraChromaDC = [VC1VLC(VC1Tables.dcLowChroma), VC1VLC(VC1Tables.dcHighChroma)]
 	static let cbpIntra = VC1VLC(VC1Tables.cbpcyIntra)
 	static let cbpInter = VC1Tables.cbpcyInter.map { VC1VLC($0) }
+	/// The coded blocks of a macroblock for every block pattern.
+	static let codedPatterns: [[Bool]] = (0..<64).map { pattern in (0..<6).map { (pattern >> (5 - $0)) & 1 == 1 } }
 	static let mvCodes = VC1Tables.motionVector.map { VC1VLC($0) }
 	static let scaleTable: [Int] = (0...63).map { $0 == 0 ? 0 : (262_144 + $0 / 2) / $0 }
 

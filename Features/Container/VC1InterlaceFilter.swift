@@ -120,8 +120,10 @@ nonisolated extension VC1Decoder {
 						let left = block & 1 == 0
 						let lower = block >= 2
 						let split = splitsColumns(interlaceBlockType(plane, mbX, mbY, block))
-						let edges = left ? [split ? 4 : 0, 8] : [split ? 12 : 0, notLast ? 16 : 0]
-						for edge in edges where edge > 0 {
+						let edges = left ? (split ? 4 : 0, 8) : (split ? 12 : 0, notLast ? 16 : 0)
+						for n in 0..<2 {
+							let edge = n == 0 ? edges.0 : edges.1
+							if edge == 0 { continue }
 							if field {
 								vertical(mbX, mbY, after: edge, firstRow: lower ? 1 : 0, lines: 8)
 							} else {

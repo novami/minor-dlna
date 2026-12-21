@@ -158,22 +158,46 @@ nonisolated extension VC1Decoder {
 			let q = quantized[i]
 			quantized[i] = q * double + (nonUniform ? (q < 0 ? -scale : scale) : 0)
 		}
-		workspace = quantized
+		for i in 0..<64 { workspace[i] = quantized[i] }
 		VC1Transform.inverse(&workspace, width: width, height: height)
 		let stride = p.plane == 0 ? current.yStride : current.cStride
-		let originX = p.x * 8 + dx, originY = p.y * 8 + dy
-		func add(_ plane: inout [UInt8]) {
-			for r in 0..<height {
-				for c in 0..<width {
-					let o = destinationRow(p, dy + r) * stride + originX + c
-					plane[o] = UInt8(max(0, min(255, Int32(plane[o]) + workspace[r * 8 + c])))
+		let originX = p.x * 8 + dx
+		workspace.withUnsafeBufferPointer { residual in
+			current.withPlane(p.plane) { pixels in
+				guard let residual = residual.baseAddress else { return }
+				for r in 0..<height {
+					Self.writeSamples(pixels + destinationRow(p, dy + r) * stride + originX, residual + r * 8, width: width, add: nil)
 				}
 			}
 		}
-		switch p.plane {
-		case 0: add(&current.y)
-		case 1: add(&current.u)
-		default: add(&current.v)
+	}
+
+	/// Writes clipped samples of one line of 4 or 8: the residual added to the samples, or to `add` when it is given.
+	@inline(__always)
+	static func writeSamples(_ line: UnsafeMutablePointer<UInt8>, _ residual: UnsafePointer<Int32>, width: Int, add: Int32?) {
+		let at = UnsafeMutableRawPointer(line)
+		var v = SIMD8<Int32>(repeating: 0)
+		if width == 8 {
+			v = UnsafeRawPointer(residual).loadUnaligned(as: SIMD8<Int32>.self)
+		} else {
+			v.lowHalf = UnsafeRawPointer(residual).loadUnaligned(as: SIMD4<Int32>.self)
+		}
+		if let add {
+			v &+= SIMD8<Int32>(repeating: add)
+		} else {
+			var samples = SIMD8<UInt8>(repeating: 0)
+			if width == 8 {
+				samples = at.loadUnaligned(as: SIMD8<UInt8>.self)
+			} else {
+				samples.lowHalf = at.loadUnaligned(as: SIMD4<UInt8>.self)
+			}
+			v &+= SIMD8<Int32>(truncatingIfNeeded: samples)
+		}
+		let out = SIMD8<UInt8>(truncatingIfNeeded: v.clamped(lowerBound: SIMD8(repeating: 0), upperBound: SIMD8(repeating: 255)))
+		if width == 8 {
+			at.storeBytes(of: out, as: SIMD8<UInt8>.self)
+		} else {
+			at.storeBytes(of: out.lowHalf, as: SIMD4<UInt8>.self)
 		}
 	}
 }

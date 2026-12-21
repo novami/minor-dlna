@@ -169,7 +169,7 @@ nonisolated extension VC1Decoder {
 	private func residual(mbX: Int, mbY: Int, more: Bool) throws {
 		guard let cbp = Self.cbpInter[header.cbpTable].read(&bits) else { throw VC1Error.corrupt }
 		let mquant = macroblockQuantizer(x: mbX, y: mbY)
-		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: (0..<6).map { (cbp >> (5 - $0)) & 1 == 1 })
+		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: Self.codedPatterns[cbp])
 	}
 
 	private func decodeIntraBidirectional(mbX: Int, mbY: Int, more: Bool) throws {

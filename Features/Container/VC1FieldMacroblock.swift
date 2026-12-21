@@ -91,7 +91,7 @@ nonisolated extension VC1Decoder {
 		let cbp = mode.hasPattern ? try readInterlaceCBP() : 0
 		guard cbp != 0 else { return }
 		let mquant = macroblockQuantizer(x: mbX, y: mbY)
-		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: (0..<6).map { (cbp >> (5 - $0)) & 1 == 1 })
+		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: Self.codedPatterns[cbp])
 	}
 
 	private func decodePredictedFieldMacroblock(mbX: Int, mbY: Int, scale: VC1FieldScale?) throws {
@@ -340,8 +340,8 @@ nonisolated extension VC1Decoder {
 			compensateMacroblock(mbX: mbX, mbY: mbY, from: later, backward, chromaVector(backward))
 			return
 		}
-		let saved = (0..<3).map { copyPart($0, mbX: mbX, mbY: mbY, field: false, part: 0) }
+		savePart(mbX: mbX, mbY: mbY, field: false, part: 0)
 		compensateMacroblock(mbX: mbX, mbY: mbY, from: later, backward, chromaVector(backward))
-		for plane in 0..<3 { averagePart(plane, mbX: mbX, mbY: mbY, field: false, part: 0, with: saved[plane]) }
+		averagePart(mbX: mbX, mbY: mbY, field: false, part: 0)
 	}
 }

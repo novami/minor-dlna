@@ -32,8 +32,8 @@ nonisolated extension VC1Decoder {
 		if header.skip?[index] ?? bits.flag() {
 			let v = interlacePredictor(mbX: mbX, mbY: mbY, field: false, block: 0)
 			mbKind[index] = 0
-			storeVectors(mbX: mbX, mbY: mbY, [v, v, v, v])
-			predictInterlaced(mbX: mbX, mbY: mbY, kind: 0, vectors: [v, v, v, v])
+			storeVectors(mbX: mbX, mbY: mbY, VC1Quad(repeating: v))
+			predictInterlaced(mbX: mbX, mbY: mbY, kind: 0, vectors: VC1Quad(repeating: v))
 			return
 		}
 		let modes = header.fourMVSwitch ? Self.frameFourModes[header.mbModeTable] : Self.frameModes[header.mbModeTable]
@@ -44,12 +44,12 @@ nonisolated extension VC1Decoder {
 		var cbp = 0
 		if row.transform != 2 { cbp = try readInterlaceCBP() }
 		fieldTxMB[index] = row.transform == 1 || (row.transform == 2 && (row.type == 1 || row.type == 3))
-		var vectors = [(Int, Int)](repeating: (0, 0), count: 4)
+		var vectors = VC1Quad()
 		switch row.type {
 		case 0:
 			let data = row.mvPresent == 1 ? try readInterlaceMotionData() : VC1MotionData()
 			let v = wrapVector(interlacePredictor(mbX: mbX, mbY: mbY, field: false, block: 0), data)
-			vectors = [v, v, v, v]
+			vectors = VC1Quad(repeating: v)
 			storeVectors(mbX: mbX, mbY: mbY, vectors)
 		case 1:
 			guard let pattern = Self.twoBlockPattern[header.twoMVBPTable].read(&bits) else { throw VC1Error.corrupt }
@@ -72,7 +72,7 @@ nonisolated extension VC1Decoder {
 		predictInterlaced(mbX: mbX, mbY: mbY, kind: row.type, vectors: vectors)
 		guard cbp != 0 else { return }
 		let mquant = macroblockQuantizer(x: mbX, y: mbY)
-		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: (0..<6).map { (cbp >> (5 - $0)) & 1 == 1 })
+		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: Self.codedPatterns[cbp])
 	}
 
 	func decodeInterlaceIntra(mbX: Int, mbY: Int) throws {
@@ -113,7 +113,7 @@ nonisolated extension VC1Decoder {
 		return data
 	}
 
-	private func storeVectors(mbX: Int, mbY: Int, _ v: [(Int, Int)]) {
+	private func storeVectors(mbX: Int, mbY: Int, _ v: VC1Quad) {
 		for i in 0..<4 { storeVector(bx: mbX * 2 + (i & 1), by: mbY * 2 + (i >> 1), v[i]) }
 	}
 
@@ -144,42 +144,50 @@ nonisolated extension VC1Decoder {
 		let a = neighbour(mbX - 1, mbY, side: 1, left: true)
 		let b = neighbour(mbX, mbY - 1, side: column, left: false)
 		let c = mbX < mbW - 1 ? neighbour(mbX + 1, mbY - 1, side: 0, left: false) : neighbour(mbX - 1, mbY - 1, side: 1, left: false)
-		var candidates: [(Int, Int)?]
+		let candidates: ((Int, Int)?, (Int, Int)?, (Int, Int)?)
 		switch block {
-		case 0: candidates = [a, b, c]
-		case 1: candidates = [vector(mbX, mbY, 0), b, c]
-		case 2: candidates = field ? [a, b, c] : [a, vector(mbX, mbY, 0), vector(mbX, mbY, 1)]
-		default: candidates = field ? [vector(mbX, mbY, 2), b, c] : [vector(mbX, mbY, 2), vector(mbX, mbY, 0), vector(mbX, mbY, 1)]
+		case 0: candidates = (a, b, c)
+		case 1: candidates = (vector(mbX, mbY, 0), b, c)
+		case 2: candidates = field ? (a, b, c) : (a, vector(mbX, mbY, 0), vector(mbX, mbY, 1))
+		default: candidates = field ? (vector(mbX, mbY, 2), b, c) : (vector(mbX, mbY, 2), vector(mbX, mbY, 0), vector(mbX, mbY, 1))
 		}
-		let valid = candidates.compactMap { $0 }
-		return field ? fieldPredictor(valid) : framePredictor(valid)
+		var valid = VC1Quad()
+		var count = 0
+		for candidate in [candidates.0, candidates.1, candidates.2] {
+			guard let candidate else { continue }
+			valid[count] = candidate
+			count += 1
+		}
+		return field ? fieldPredictor(valid, count) : framePredictor(valid, count)
 	}
 
 	private func median(_ a: Int, _ b: Int, _ c: Int) -> Int { max(min(a, b), min(max(a, b), c)) }
 
 	/// Figure 145.
-	private func framePredictor(_ v: [(Int, Int)]) -> (Int, Int) {
-		switch v.count {
+	private func framePredictor(_ v: VC1Quad, _ count: Int) -> (Int, Int) {
+		switch count {
 		case 0: return (0, 0)
 		case 1: return v[0]
 		default:
-			let third = v.count > 2 ? v[2] : (0, 0)
-			return (median(v[0].0, v[1].0, third.0), median(v[0].1, v[1].1, third.1))
+			// A missing third vector is zero.
+			return (median(v[0].0, v[1].0, v[2].0), median(v[0].1, v[1].1, v[2].1))
 		}
 	}
 
 	/// Figure 147: vectors that point to the same field as the block are preferred over those to the opposite field.
-	private func fieldPredictor(_ v: [(Int, Int)]) -> (Int, Int) {
-		let same = v.filter { $0.1 & 4 == 0 }
-		let opposite = v.filter { $0.1 & 4 != 0 }
-		switch v.count {
-		case 0: return (0, 0)
-		case 1: return v[0]
-		case 2: return same.count >= opposite.count ? same[0] : opposite[0]
-		default:
-			if same.count == 3 || opposite.count == 3 { return (median(v[0].0, v[1].0, v[2].0), median(v[0].1, v[1].1, v[2].1)) }
-			return same.count >= opposite.count ? same[0] : opposite[0]
+	private func fieldPredictor(_ v: VC1Quad, _ count: Int) -> (Int, Int) {
+		if count < 2 { return v[0] }
+		var same = 0, firstSame = -1, firstOpposite = -1
+		for i in 0..<count {
+			if v[i].1 & 4 == 0 {
+				same += 1
+				if firstSame < 0 { firstSame = i }
+			} else if firstOpposite < 0 {
+				firstOpposite = i
+			}
 		}
+		if count == 3 && (same == 3 || same == 0) { return (median(v[0].0, v[1].0, v[2].0), median(v[0].1, v[1].1, v[2].1)) }
+		return v[same >= count - same ? firstSame : firstOpposite]
 	}
 
 	// MARK: Motion compensation (10.7.4.1)
@@ -192,7 +200,7 @@ nonisolated extension VC1Decoder {
 		((v.0 + Self.roundTable[v.0 & 3]) >> 1, (v.1 >> 4) * 8 + Self.roundTableField[v.1 & 15])
 	}
 
-	private func predictInterlaced(mbX: Int, mbY: Int, kind: Int, vectors: [(Int, Int)]) {
+	private func predictInterlaced(mbX: Int, mbY: Int, kind: Int, vectors: VC1Quad) {
 		let x0 = mbX * 16, y0 = mbY * 16, cx0 = mbX * 8, cy0 = mbY * 8
 		switch kind {
 		case 0:
