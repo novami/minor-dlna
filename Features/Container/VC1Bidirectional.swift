@@ -10,7 +10,7 @@ nonisolated extension VC1Decoder {
 		forwardY = forwardX
 		backwardX = forwardX
 		backwardY = forwardX
-		scaleFactor = header.fractionNumerator * Self.inverse[header.fractionDenominator - 1]
+		scaleFactor = bidirectionalScale()
 		for mbY in 0..<mbH {
 			for mbX in 0..<mbW {
 				try decodeBidirectionalMacroblock(mbX: mbX, mbY: mbY)
@@ -18,6 +18,9 @@ nonisolated extension VC1Decoder {
 			}
 		}
 	}
+
+	/// ScaleFactor of direct mode from BFRACTION (8.4.5.4).
+	func bidirectionalScale() -> Int { header.fractionNumerator * Self.inverse[header.fractionDenominator - 1] }
 
 	private enum Prediction { case forward, backward, interpolated }
 

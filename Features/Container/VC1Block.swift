@@ -149,8 +149,11 @@ nonisolated extension VC1Decoder {
 		let intraPicture = header.kind == .intra || header.kind == .biIntra
 		let usePrediction = acPred && (left ? hasLeft : hasTop)
 		let scan: [UInt8]
-		if intraPicture || header.frameInterlace {
-			scan = !acPred ? (header.frameInterlace ? VC1Tables.interlace8x8 : VC1Tables.intraNormal) : (left ? VC1Tables.intraVertical : VC1Tables.intraHorizontal)
+		// Interlaced frame pictures pick the scan by whether the prediction is used (10.5.2), progressive intra pictures by ACPRED.
+		if header.frameInterlace {
+			scan = !usePrediction ? VC1Tables.interlace8x8 : (left ? VC1Tables.intraVertical : VC1Tables.intraHorizontal)
+		} else if intraPicture {
+			scan = !acPred ? VC1Tables.intraNormal : (left ? VC1Tables.intraVertical : VC1Tables.intraHorizontal)
 		} else {
 			scan = VC1Tables.inter8x8
 		}

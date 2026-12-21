@@ -29,6 +29,7 @@ nonisolated extension VC1Decoder {
 		chromaMotionX = [Int16](repeating: 0, count: chromaCount)
 		chromaMotionY = [Int16](repeating: 0, count: chromaCount)
 		firstMode3 = true
+		alternateQuantizer = false
 		overlapFlags = [Bool](repeating: true, count: mbW * mbH)
 		fieldTxMB = [Bool](repeating: false, count: mbW * mbH)
 		mbKind = [UInt8](repeating: 255, count: mbW * mbH)
@@ -83,20 +84,24 @@ nonisolated extension VC1Decoder {
 			}
 		default: alt = false
 		}
+		alternateQuantizer = alt
 		return alt ? header.altPQuant : header.pquant
 	}
 
 	/// MQUANT after the optional MQDIFF of the macroblock layer.
 	func macroblockQuantizer(x: Int, y: Int) -> Int {
 		guard header.dquantFrame, header.dqProfile == 3 else { return edgeQuantizer(x: x, y: y) }
-		if header.dqBilevel { return bits.flag() ? header.altPQuant : header.pquant }
+		if header.dqBilevel {
+			alternateQuantizer = bits.flag()
+			return alternateQuantizer ? header.altPQuant : header.pquant
+		}
 		let diff = bits.read(3)
 		return diff == 7 ? bits.read(5) : header.pquant + diff
 	}
 
 	func dcStepSize(_ mquant: Int) -> Int { mquant <= 2 ? 2 * mquant : (mquant <= 4 ? 8 : mquant / 2 + 6) }
 
-	func doubleQuant(_ mquant: Int) -> Int { 2 * mquant + (mquant == header.pquant && header.halfQP ? 1 : 0) }
+	func doubleQuant(_ mquant: Int) -> Int { 2 * mquant + (mquant == header.pquant && header.halfQP && !alternateQuantizer ? 1 : 0) }
 
 	// MARK: Intra pictures
 

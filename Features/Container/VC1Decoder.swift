@@ -15,6 +15,8 @@ nonisolated final class VC1Decoder {
 	var backwardX: [Int16] = []
 	var backwardY: [Int16] = []
 	var scaleFactor = 0
+	var contextForward = VC1Vectors()
+	var contextBackward = VC1Vectors()
 	var current = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
 	var bits = VC1Bits([])
 	var header = VC1PictureHeader()
@@ -41,6 +43,8 @@ nonisolated final class VC1Decoder {
 	var levelBits = 0
 	var runBits = 0
 	var firstMode3 = true
+	/// The quantizer of the macroblock comes from VOPDQUANT, which takes no half step (7.1.1.7).
+	var alternateQuantizer = false
 	var intraOffset = 128
 	var defaultPredictor = false
 	var simpleDirection = false

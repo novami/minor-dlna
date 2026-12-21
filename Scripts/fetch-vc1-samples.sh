@@ -24,3 +24,5 @@ fetch wmv3_main.mkv "$BASE/WMV9/nokia_n90.wmv"
 fetch wmv3_main_b.mkv "$BASE/WMV9/BI-frames/psychonauts.wmv"
 # Advanced profile, progressive, with B pictures (the first 8 MB of the stream, which holds the first 100 pictures too).
 fetch vc1_adv_b.mkv "$BASE/WVC1/Test_1440x576_WVC1_6Mbps.wmv" 0-8000000
+# Advanced profile, interlaced frame pictures (I, P and B) from a transport stream.
+fetch vc1_interlaced.mkv "$BASE/WVC1/vc1-interlaced-bframes.m2ts" 0-14000000

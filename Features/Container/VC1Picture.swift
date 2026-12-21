@@ -28,11 +28,12 @@ nonisolated extension VC1Decoder {
 			return anchor(copy)
 		}
 		prepare(seq)
+		current.interlaced = header.frameInterlace
 		current.rangeMapY = seq.rangeMapY
 		current.rangeMapUV = seq.rangeMapUV
 		switch header.kind {
 		case .intra, .biIntra: try decodeIntraPicture(seq)
-		case .bidirectional: try decodeBidirectionalPicture(seq)
+		case .bidirectional: if header.frameInterlace { try decodeInterlaceBidirectionalPicture(seq) } else { try decodeBidirectionalPicture(seq) }
 		default: if header.frameInterlace { try decodeInterlaceFramePicture(seq) } else { try decodePredictedPicture(seq) }
 		}
 		finishPicture(seq)
@@ -183,12 +184,13 @@ nonisolated extension VC1Decoder {
 		header.rounding = bits.read(1)
 		if seq.interlace { bits.skip(1) }
 		if seq.frameInterpolation { bits.skip(1) }
-		if header.kind == .bidirectional, let f = VC1Syntax.fraction(&bits) { (header.fractionNumerator, header.fractionDenominator) = f }
+		// Interlaced frame B pictures carry BFRACTION after the quantizer.
+		if header.kind == .bidirectional && !header.frameInterlace { parseFraction() }
 		parseQuantizer(seq)
 		if seq.postProcessing { bits.skip(2) }
+		if header.kind == .bidirectional && header.frameInterlace { parseFraction() }
 		let columns = seq.mbWidth
 		let rows = seq.mbHeight
-		if header.frameInterlace && header.kind == .bidirectional { throw VC1Error.unsupported("interlaced frame B pictures") }
 		if header.kind == .intra || header.kind == .biIntra {
 			if header.frameInterlace {
 				if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.fieldTx = plane } else { header.fieldTxRaw = true }
@@ -204,6 +206,9 @@ nonisolated extension VC1Decoder {
 			header.acIndexLuma = bits.code012()
 			header.dcTable = bits.read(1)
 			parseDeltaQuantizer(seq)
+		} else if header.kind == .bidirectional && header.frameInterlace {
+			try parseMotionHeader(seq)
+			try parseInterlaceFrameBidirectionalFields(seq, columns: columns, rows: rows)
 		} else if header.kind == .bidirectional {
 			try parseMotionHeader(seq)
 			try parseBidirectionalFields(seq, columns: columns, rows: rows)
@@ -214,6 +219,35 @@ nonisolated extension VC1Decoder {
 			try parseMotionHeader(seq)
 			try parsePredictedFields(seq, columns: columns, rows: rows)
 		}
+	}
+
+	private func parseFraction() {
+		if let f = VC1Syntax.fraction(&bits) { (header.fractionNumerator, header.fractionDenominator) = f }
+	}
+
+	/// The fields of an interlaced frame B picture after MVRANGE (Table 84).
+	private func parseInterlaceFrameBidirectionalFields(_ seq: VC1Sequence, columns: Int, rows: Int) throws {
+		if seq.extendedDMV { throw VC1Error.unsupported("extended differential vectors") }
+		if bits.flag() { throw VC1Error.corrupt }
+		if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.direct = plane } else { header.directRaw = true }
+		if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.skip = plane } else { header.skipRaw = true }
+		header.mbModeTable = bits.read(2)
+		header.mvTable = bits.read(2)
+		header.cbpTable = bits.read(3)
+		header.twoMVBPTable = bits.read(2)
+		header.fourMVBPTable = bits.read(2)
+		parseInterlaceFrameTail(seq)
+	}
+
+	/// VOPDQUANT, the transform type and the coding set indices that end the header of interlaced frame P and B pictures.
+	private func parseInterlaceFrameTail(_ seq: VC1Sequence) {
+		parseDeltaQuantizer(seq)
+		if seq.vstransform {
+			header.transformFrame = bits.flag()
+			if header.transformFrame { header.transformType = bits.read(2) }
+		}
+		header.acIndexChroma = bits.code012()
+		header.dcTable = bits.read(1)
 	}
 
 	/// The fields of an interlaced frame P picture after the quantizer and MVRANGE (Table 83).
@@ -227,13 +261,7 @@ nonisolated extension VC1Decoder {
 		header.cbpTable = bits.read(3)
 		header.twoMVBPTable = bits.read(2)
 		if header.fourMVSwitch { header.fourMVBPTable = bits.read(2) }
-		parseDeltaQuantizer(seq)
-		if seq.vstransform {
-			header.transformFrame = bits.flag()
-			if header.transformFrame { header.transformType = bits.read(2) }
-		}
-		header.acIndexChroma = bits.code012()
-		header.dcTable = bits.read(1)
+		parseInterlaceFrameTail(seq)
 	}
 
 	/// The fields of a B picture after the quantizer: MVMODE is one bit, then the direct and skip bitplanes.

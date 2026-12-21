@@ -7,6 +7,14 @@ nonisolated struct VC1Reference {
 	let stride: Int
 	let limitX: Int
 	let limitY: Int
+	/// The lines of the two fields repeat separately beyond the top and bottom edge (8.3.2).
+	var fieldEdges = false
+
+	func line(_ y: Int) -> Int {
+		if y < 0 { return fieldEdges ? y & 1 : 0 }
+		if y > limitY { return fieldEdges ? limitY - ((y - limitY) & 1) : limitY }
+		return y
+	}
 }
 
 /// A block to predict: where it is in the picture, its size and the quarter sample vector.
@@ -29,7 +37,7 @@ nonisolated struct VC1Interpolator {
 	mutating func predict(from reference: VC1Reference, region: VC1Region, bicubic: Bool, rounding: Int,
 	                      destination: UnsafeMutablePointer<UInt8>, destinationStride: Int) {
 		let (x, y, width, height, mvX, mvY) = (region.x, region.y, region.width, region.height, region.mvX, region.mvY)
-		let (source, stride, limitX, limitY) = (reference.base, reference.stride, reference.limitX, reference.limitY)
+		let (source, stride, limitX) = (reference.base, reference.stride, reference.limitX)
 		let fx = mvX & 3
 		let fy = mvY & 3
 		let ix = x + (mvX >> 2)
@@ -37,8 +45,7 @@ nonisolated struct VC1Interpolator {
 		let tw = width + 3
 		let th = height + 3
 		for r in 0..<th {
-			let yy = min(max(iy - 1 + r, 0), limitY)
-			let row = source + yy * stride
+			let row = source + reference.line(iy - 1 + r) * stride
 			for c in 0..<tw { tile[r * tw + c] = Int32(row[min(max(ix - 1 + c, 0), limitX)]) }
 		}
 		if fx == 0 && fy == 0 {

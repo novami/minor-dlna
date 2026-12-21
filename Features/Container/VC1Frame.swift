@@ -15,6 +15,8 @@ nonisolated final class VC1Frame {
 	var motionY: [Int16]
 	var intra: [Bool]
 	var pts: Int64 = 0
+	/// Coded as an interlaced frame: samples above and below the picture repeat the edge line of the same field.
+	var interlaced = false
 	/// Range mapping of the entry point (advanced profile), applied when the picture is shown.
 	var rangeMapY: Int?
 	var rangeMapUV: Int?
@@ -53,6 +55,7 @@ nonisolated final class VC1Frame {
 		c.motionX = motionX
 		c.motionY = motionY
 		c.intra = intra
+		c.interlaced = interlaced
 		c.rangeMapY = rangeMapY
 		c.rangeMapUV = rangeMapUV
 		return c

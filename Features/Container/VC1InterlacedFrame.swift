@@ -75,7 +75,7 @@ nonisolated extension VC1Decoder {
 		try decodeInterBlocks(mbX: mbX, mbY: mbY, mquant: mquant, coded: (0..<6).map { (cbp >> (5 - $0)) & 1 == 1 })
 	}
 
-	private func decodeInterlaceIntra(mbX: Int, mbY: Int) throws {
+	func decodeInterlaceIntra(mbX: Int, mbY: Int) throws {
 		let index = mbY * mbW + mbX
 		mbKind[index] = 4
 		fieldTxMB[index] = bits.flag()
@@ -87,7 +87,7 @@ nonisolated extension VC1Decoder {
 		try decodeIntraMacroblock(mbX: mbX, mbY: mbY, mquant: mquant, cbp: cbp, acPred: acPred, inPicture: true)
 	}
 
-	private func readInterlaceCBP() throws -> Int {
+	func readInterlaceCBP() throws -> Int {
 		guard let index = Self.interlaceCBP[header.cbpTable].read(&bits) else { throw VC1Error.corrupt }
 		return index + 1
 	}
@@ -120,11 +120,12 @@ nonisolated extension VC1Decoder {
 	// MARK: Motion vector prediction (10.7.3.5)
 
 	/// The predictor of the vector of block `block` (column + 2 * row) of the macroblock. For field vectors the row is the field.
-	func interlacePredictor(mbX: Int, mbY: Int, field: Bool, block: Int) -> (Int, Int) {
+	func interlacePredictor(mbX: Int, mbY: Int, field: Bool, block: Int, from context: VC1Vectors? = nil) -> (Int, Int) {
 		let column = block & 1
 		let parity = block >> 1
 		func vector(_ mx: Int, _ my: Int, _ blk: Int) -> (Int, Int) {
 			let i = (my * 2 + (blk >> 1)) * lumaW + mx * 2 + (blk & 1)
+			if let context { return (Int(context.x[i]), Int(context.y[i])) }
 			return (Int(current.motionX[i]), Int(current.motionY[i]))
 		}
 		/// The candidate from a neighbouring macroblock: `side` is the block column that touches the current block.
@@ -183,11 +184,11 @@ nonisolated extension VC1Decoder {
 
 	// MARK: Motion compensation (10.7.4.1)
 
-	private func chromaFrameVector(_ v: (Int, Int)) -> (Int, Int) {
+	func chromaFrameVector(_ v: (Int, Int)) -> (Int, Int) {
 		((v.0 + Self.roundTable[v.0 & 3]) >> 1, (v.1 + Self.roundTable[v.1 & 3]) >> 1)
 	}
 
-	private func chromaFieldVector(_ v: (Int, Int)) -> (Int, Int) {
+	func chromaFieldVector(_ v: (Int, Int)) -> (Int, Int) {
 		((v.0 + Self.roundTable[v.0 & 3]) >> 1, (v.1 >> 4) * 8 + Self.roundTableField[v.1 & 15])
 	}
 
@@ -221,14 +222,14 @@ nonisolated extension VC1Decoder {
 		}
 	}
 
-	private func framePredict(_ plane: Int, x: Int, y: Int, size: Int, _ v: (Int, Int)) {
+	func framePredict(_ plane: Int, x: Int, y: Int, size: Int, _ v: (Int, Int)) {
 		let stride = plane == 0 ? current.yStride : current.cStride
 		let region = VC1Region(x: x, y: y, width: size, height: size, mvX: v.0, mvY: v.1)
 		current.withPlane(plane) { interpolate(plane, region, from: source, into: $0 + y * stride + x, stride: stride) }
 	}
 
 	/// Predicts `rows` lines of one field starting at frame line `y`: the field the vector points to follows the parity of its start line.
-	private func fieldPredict(_ plane: Int, x: Int, y: Int, width: Int, rows: Int, _ v: (Int, Int)) {
+	func fieldPredict(_ plane: Int, x: Int, y: Int, width: Int, rows: Int, _ v: (Int, Int)) {
 		let stride = plane == 0 ? current.yStride : current.cStride
 		let line = y + (v.1 >> 2)
 		let region = VC1Region(x: x, y: line >> 1, width: width, height: rows, mvX: v.0, mvY: v.1 & 3)

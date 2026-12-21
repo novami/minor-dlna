@@ -66,8 +66,9 @@ nonisolated extension VC1Decoder {
 		let src = plane == 0 ? frame.y : (plane == 1 ? frame.u : frame.v)
 		src.withUnsafeBufferPointer { s in
 			guard let base = s.baseAddress else { return }
-			interpolator.predict(from: VC1Reference(base: base + (parity ?? 0) * frameStride, stride: stride, limitX: limitX, limitY: limitY), region: block, bicubic: bicubic,
-				rounding: rounding, destination: destination, destinationStride: destinationStride)
+			let reference = VC1Reference(base: base + (parity ?? 0) * frameStride, stride: stride, limitX: limitX, limitY: limitY,
+				fieldEdges: parity == nil && frame.interlaced)
+			interpolator.predict(from: reference, region: block, bicubic: bicubic, rounding: rounding, destination: destination, destinationStride: destinationStride)
 		}
 	}
 

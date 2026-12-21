@@ -389,10 +389,10 @@ final class ContainerTests: XCTestCase {
 		}
 	}
 
-	/// The app's VC-1 decoder gives exactly the pictures of ffmpeg: simple and main profile with B pictures, and the advanced profile.
+	/// The app's VC-1 decoder gives exactly the pictures of ffmpeg: simple and main profile with B pictures, and the advanced profile, progressive and interlaced frames.
 	func testVC1Decoder() async throws {
 		let ffmpeg = try DevTools.ffmpeg()
-		for name in ["wmv3_main.mkv", "wmv3_main_b.mkv", "vc1_adv_b.mkv"] {
+		for name in ["wmv3_main.mkv", "wmv3_main_b.mkv", "vc1_adv_b.mkv", "vc1_interlaced.mkv"] {
 			let path = samples.appending(path: name).path
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
 			XCTAssertTrue(VC1VideoDecoder.supports(path: path), name)

@@ -6,8 +6,8 @@
 - Own AC-3, FLAC and Vorbis support; HDR is mapped to SDR when it has to be converted.
 - DTS (core) is converted for TVs that do not decode it, when it does not use ADPCM prediction, whose coefficient tables are not in the public specification. High frequency subbands coded with vector quantization are left silent for the same reason.
 - MPEG-4 Part 2 (DivX, Xvid) is decoded by the app's own decoder, with B-frames, quarter-pel motion, four vectors per macroblock and both quantisation methods, so such files are converted for TVs and browsers and get thumbnails. Interlaced, GMC and data-partitioned streams stay in direct play. VP9 is decoded by VideoToolbox.
-- VC-1 (WMV 9, simple, main and advanced profile) is decoded by the app's own decoder written from SMPTE ST 421, with B pictures, loop filter, overlap smoothing and intensity compensation, so such files are converted for TVs and browsers and get thumbnails. Interlaced pictures, multiple resolutions, range reduction and slices stay in direct play.
-- Not converted any more (the original is offered for direct play instead): TrueHD and WMA audio, WMV 7/8 and MS MPEG-4, interlaced VC-1, AV1 without hardware decoding, Dolby Vision profile 5.
+- VC-1 (WMV 9, simple, main and advanced profile) is decoded by the app's own decoder written from SMPTE ST 421, with B pictures, interlaced frames, loop filter, overlap smoothing and intensity compensation, so such files are converted for TVs and browsers and get thumbnails. Interlaced field pictures, multiple resolutions, range reduction and slices stay in direct play.
+- Not converted any more (the original is offered for direct play instead): TrueHD and WMA audio, WMV 7/8 and MS MPEG-4, VC-1 with field pictures, AV1 without hardware decoding, Dolby Vision profile 5.
 - HEVC in MPEG-TS plays in the web player (copied for browsers with HEVC, converted to H.264 for the others).
 
 ## 1.2.0
