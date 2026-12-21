@@ -11,6 +11,7 @@
 - HEVC in MPEG-TS plays in the web player (copied for browsers with HEVC, converted to H.264 for the others).
 - The web page skips by 10 and 60 seconds back and forward on the TV.
 - Fixed: the sliders on the web page no longer stick out of their row and line up with their track.
+- Fixed: descriptions from Wikipedia name their source article and its licence. Existing ones are looked up again.
 - Fixed: the web page and TV errors no longer show English messages such as "Load failed".
 
 ## 1.2.0
