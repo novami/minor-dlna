@@ -55,7 +55,7 @@ nonisolated extension VC1Decoder {
 
 	func parseQuantizer(_ seq: VC1Sequence) {
 		header.pqIndex = bits.read(5)
-		header.pquant = seq.quantizer == 0 ? pquantTable[header.pqIndex] : header.pqIndex
+		header.pquant = VC1Syntax.quantizer(seq.quantizer == 0 ? pquantTable[header.pqIndex] : header.pqIndex)
 		header.halfQP = header.pqIndex <= 8 && bits.flag()
 		switch seq.quantizer {
 		case 0: header.uniform = header.pqIndex <= 8
@@ -71,7 +71,7 @@ nonisolated extension VC1Decoder {
 			header.dquantFrame = true
 			header.dqProfile = 0
 			let diff = bits.read(3)
-			header.altPQuant = diff == 7 ? bits.read(5) : header.pquant + diff + 1
+			header.altPQuant = VC1Syntax.quantizer(diff == 7 ? bits.read(5) : header.pquant + diff + 1)
 			return
 		}
 		header.dquantFrame = bits.flag()
@@ -84,7 +84,7 @@ nonisolated extension VC1Decoder {
 		}
 		if !(header.dqProfile == 3 && !header.dqBilevel) {
 			let diff = bits.read(3)
-			header.altPQuant = diff == 7 ? bits.read(5) : header.pquant + diff + 1
+			header.altPQuant = VC1Syntax.quantizer(diff == 7 ? bits.read(5) : header.pquant + diff + 1)
 		}
 	}
 

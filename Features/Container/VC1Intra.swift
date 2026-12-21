@@ -96,7 +96,7 @@ nonisolated extension VC1Decoder {
 			return alternateQuantizer ? header.altPQuant : header.pquant
 		}
 		let diff = bits.read(3)
-		return diff == 7 ? bits.read(5) : header.pquant + diff
+		return VC1Syntax.quantizer(diff == 7 ? bits.read(5) : header.pquant + diff)
 	}
 
 	func dcStepSize(_ mquant: Int) -> Int { mquant <= 2 ? 2 * mquant : (mquant <= 4 ? 8 : mquant / 2 + 6) }

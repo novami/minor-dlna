@@ -2,6 +2,9 @@ import Foundation
 
 /// The small code tables of the picture and macroblock layers (sections 7.1.3 and 7.1.4 of SMPTE ST 421).
 nonisolated enum VC1Syntax {
+	/// A damaged stream must not give a quantizer outside 1 to 31, a zero divides by zero.
+	static func quantizer(_ q: Int) -> Int { min(max(q, 1), 31) }
+
 	/// A transform type decoded from TTMB or TTBLK: size 0 8x8, 1 8x4, 2 4x8, 3 4x4, pattern bit 0 the first and bit 1 the second sub block.
 	struct TransformChoice {
 		var type: Int
