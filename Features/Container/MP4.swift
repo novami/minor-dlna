@@ -118,7 +118,8 @@ nonisolated enum MP4 {
 						if v.count >= scaleAt + 4 { t.timescale = max(Int(Array(v[scaleAt..<scaleAt + 4]).bigEndian), 1) }
 						if v.count >= off + 2 {
 							let l = Int(v[off]) << 8 | Int(v[off + 1])
-							let chars = [(l >> 10) & 31, (l >> 5) & 31, l & 31].compactMap { UnicodeScalar(UInt8($0 + 0x60)) }
+							let codes: [Int] = [(l >> 10) & 31, (l >> 5) & 31, l & 31]
+							let chars: [Unicode.Scalar] = codes.map { Unicode.Scalar(UInt8($0 + 0x60)) }
 							t.language = chars.count == 3 && l != 0 ? String(String.UnicodeScalarView(chars)) : nil
 						}
 					case "hdlr":
