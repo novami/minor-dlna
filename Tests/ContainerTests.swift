@@ -389,6 +389,40 @@ final class ContainerTests: XCTestCase {
 		}
 	}
 
+	/// The app's VC-1 decoder gives exactly the pictures of ffmpeg: simple and main profile with B pictures, and the advanced profile.
+	func testVC1Decoder() async throws {
+		let ffmpeg = try DevTools.ffmpeg()
+		for name in ["wmv3_main.mkv", "wmv3_main_b.mkv", "vc1_adv_b.mkv"] {
+			let path = samples.appending(path: name).path
+			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
+			XCTAssertTrue(VC1VideoDecoder.supports(path: path), name)
+			let reader = try MediaProbe.reader(path: path)
+			let v = try XCTUnwrap(reader.file.firstVideo)
+			let track = reader.file.tracks[v]
+			let (w, h) = (try XCTUnwrap(track.width), try XCTUnwrap(track.height))
+			let decoder = VC1Decoder()
+			try decoder.configure(codecPrivate: [UInt8](track.codecPrivate), width: w, height: h)
+			var pictures: [VC1Frame] = []
+			while pictures.count < 40, let p = try reader.next() {
+				guard p.track == v else { continue }
+				pictures += try decoder.decode([UInt8](p.data))
+			}
+			let reference = try await DevTools.run(ffmpeg, ["-v", "error", "-i", path, "-map", "0:v:0", "-frames:v", "40", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], timeout: 120)
+			let frameSize = w * h * 3 / 2
+			XCTAssertGreaterThanOrEqual(pictures.count, min(40, reference.count / frameSize) - 2, name)
+			for (n, f) in pictures.prefix(reference.count / frameSize).enumerated() {
+				var same = true
+				for r in 0..<h { same = same && f.y[(r * f.yStride)..<(r * f.yStride + w)].elementsEqual(reference[(n * frameSize + r * w)..<(n * frameSize + r * w + w)]) }
+				for r in 0..<(h / 2) {
+					let o = n * frameSize + w * h + r * (w / 2)
+					same = same && f.u[(r * f.cStride)..<(r * f.cStride + w / 2)].elementsEqual(reference[o..<(o + w / 2)])
+					same = same && f.v[(r * f.cStride)..<(r * f.cStride + w / 2)].elementsEqual(reference[(o + w * h / 4)..<(o + w * h / 4 + w / 2)])
+				}
+				XCTAssertTrue(same, "\(name) picture \(n)")
+			}
+		}
+	}
+
 	/// What the FLAC encoder writes ffmpeg decodes to exactly the samples that went in, for mono and 5.1, and the app's decoder agrees.
 	func testFlacRoundTrip() async throws {
 		let ffmpeg = try DevTools.ffmpeg()
@@ -426,7 +460,7 @@ final class ContainerTests: XCTestCase {
 	func testVideoConversion() throws {
 		let ffmpeg = try DevTools.ffmpeg()
 		for (name, sdr, frames, size) in [("h264_aac.mkv", false, 500, 1920), ("hevc10_eac3_hdr.mkv", true, 500, 1920), ("mpeg2_ac3.mpg", false, 500, 1920),
-		                                  ("xvid_qb.avi", false, 100, 640), ("vp9_opus.webm", false, 500, 1920)] {
+		                                  ("xvid_qb.avi", false, 100, 640), ("vp9_opus.webm", false, 500, 1920), ("wmv3_main.mkv", false, 100, 640)] {
 			let source = samples.appending(path: name)
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
 			var reader = try MediaProbe.reader(path: source.path)
@@ -452,7 +486,7 @@ final class ContainerTests: XCTestCase {
 	func testPicturesFromVideoAndCovers() throws {
 		try XCTSkipUnless(FileManager.default.fileExists(atPath: samples.path), "no samples")
 		for (name, width) in [("h264_aac.mkv", 1920), ("mpeg2_ac3.mpg", 1920), ("h264_ac3.ts", 1920), ("hevc_eac3_51.ts", 1920), ("mpeg2_mp2.ts", 1920), ("h264_ac3.m2ts", 1920),
-			("divx_ac3.avi", 1920), ("vp9_opus.webm", 1920), ("hevc_4k.mkv", 3840), ("hevc10_eac3_hdr.mkv", 1920)] {
+			("divx_ac3.avi", 1920), ("wmv3_main.mkv", 640), ("vc1_adv_b.mkv", 1440), ("vp9_opus.webm", 1920), ("hevc_4k.mkv", 3840), ("hevc10_eac3_hdr.mkv", 1920)] {
 			let image = try XCTUnwrap(FrameGrabber.picture(path: samples.appending(path: name).path, at: 5), name)
 			XCTAssertEqual(image.width, width, name)
 		}

@@ -1,0 +1,143 @@
+import Foundation
+
+/// A decoder for VC-1 (SMPTE ST 421) video of the simple, main and advanced profile, written from the published standard.
+nonisolated final class VC1Decoder {
+	nonisolated(unsafe) static var debug = false
+	var sequence: VC1Sequence?
+	var reference: VC1Frame?
+	var previousAnchor: VC1Frame?
+	var held: VC1Frame?
+	var remappedReference: VC1Frame?
+	var source = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
+	var interpolator = VC1Interpolator()
+	var forwardX: [Int16] = []
+	var forwardY: [Int16] = []
+	var backwardX: [Int16] = []
+	var backwardY: [Int16] = []
+	var scaleFactor = 0
+	var current = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
+	var bits = VC1Bits([])
+	var header = VC1PictureHeader()
+	var lastRounding = 1
+	var frameLevelFlags = false
+
+	// Block level state of the picture being decoded; luma blocks first, then Cb, then Cr blocks.
+	var mbW = 0
+	var mbH = 0
+	var lumaW = 0
+	var chromaBase = 0
+	var chromaCount = 0
+	var dcQ: [Int32] = []
+	var acRow: [Int16] = []
+	var acColumn: [Int16] = []
+	var blockIntra: [Bool] = []
+	var stepDC: [Int16] = []
+	var stepAC: [Int16] = []
+	var codedBlock: [Bool] = []
+	var blockQuad: [UInt8] = []
+	var blockType: [UInt8] = []
+	var chromaMotionX: [Int16] = []
+	var chromaMotionY: [Int16] = []
+	var levelBits = 0
+	var runBits = 0
+	var firstMode3 = true
+	var intraOffset = 128
+	var defaultPredictor = false
+	var simpleDirection = false
+	var overlapActive = false
+	var overlapPlane: [[Int16]] = [[], [], []]
+	var intraBlockMap: [Bool] = []
+	var overlapFlags: [Bool] = []
+	var workspace = [Int32](repeating: 0, count: 64)
+	var quantized = [Int32](repeating: 0, count: 64)
+
+	static let codedSets: [VC1VLC] = VC1Tables.coefficientSets.map { VC1VLC($0.code) }
+	static let intraLumaDC = [VC1VLC(VC1Tables.dcLowLuma), VC1VLC(VC1Tables.dcHighLuma)]
+	static let intraChromaDC = [VC1VLC(VC1Tables.dcLowChroma), VC1VLC(VC1Tables.dcHighChroma)]
+	static let cbpIntra = VC1VLC(VC1Tables.cbpcyIntra)
+	static let cbpInter = VC1Tables.cbpcyInter.map { VC1VLC($0) }
+	static let mvCodes = VC1Tables.motionVector.map { VC1VLC($0) }
+	static let scaleTable: [Int] = (0...63).map { $0 == 0 ? 0 : (262_144 + $0 / 2) / $0 }
+
+	/// Sets the sequence parameters from the container: the 4 byte structure of the simple and main profile, or advanced profile data units.
+	func configure(codecPrivate: [UInt8], width: Int, height: Int) throws {
+		if codecPrivate.count >= 4, let start = Self.startCodes(codecPrivate).first(where: { $0.suffix == 0x0F }) {
+			try parseUnits(Array(codecPrivate[start.offset...]))
+		} else if codecPrivate.count >= 4 {
+			// A BITMAPINFOHEADER of 40 bytes can precede the 4 byte structure.
+			let offset = codecPrivate.count >= 44 ? 40 : 0
+			sequence = try VC1Sequence(structC: Array(codecPrivate[offset...]), width: width, height: height)
+		}
+	}
+
+	/// Whether this stream can be decoded: nil when it can, otherwise the reason.
+	var unsupportedReason: String? {
+		guard let s = sequence else { return "no sequence header" }
+		if s.multires { return "multires" }
+		if s.rangeReduction { return "range reduction" }
+		if s.syncMarker { return "sync markers" }
+		return nil
+	}
+
+	/// The pictures finished by one container packet, in display order.
+	func decode(_ data: [UInt8]) throws -> [VC1Frame] {
+		// Transport and elementary streams bring the sequence header in the stream itself.
+		let startCodes = data.count > 3 && data[0] == 0 && data[1] == 0 && data[2] == 1
+		if startCodes && (sequence == nil || sequence?.profile == .advanced) { return try parseUnits(data) }
+		guard let sequence else { throw VC1Error.corrupt }
+		if sequence.profile == .advanced {
+			// Matroska and ASF carry the frame without a start code, transport streams and elementary streams with it.
+			if data.count > 3, data[0] == 0, data[1] == 0, data[2] == 1 { return try parseUnits(data) }
+			return try decodePicture(VC1Bits(vc1Unescape(data[...])), simple: false, size: data.count)
+		}
+		return try decodePicture(VC1Bits(data), simple: true, size: data.count)
+	}
+
+	func flush() -> [VC1Frame] {
+		defer { held = nil }
+		return held.map { [$0.shown()] } ?? []
+	}
+
+	// MARK: Advanced profile data units
+
+	struct StartCode { var offset: Int; var suffix: UInt8 }
+
+	static func startCodes(_ data: [UInt8]) -> [StartCode] {
+		var found: [StartCode] = []
+		var i = 0
+		while i + 3 < data.count {
+			if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
+				found.append(StartCode(offset: i, suffix: data[i + 3]))
+				i += 4
+			} else {
+				i += 1
+			}
+		}
+		return found
+	}
+
+	@discardableResult
+	func parseUnits(_ data: [UInt8]) throws -> [VC1Frame] {
+		let codes = Self.startCodes(data)
+		var output: [VC1Frame] = []
+		for (n, code) in codes.enumerated() {
+			let end = n + 1 < codes.count ? codes[n + 1].offset : data.count
+			var payload = Array(data[(code.offset + 4)..<end])
+			while payload.last == 0 { payload.removeLast() }
+			var b = VC1Bits(vc1Unescape(payload[...]))
+			switch code.suffix {
+			case 0x0F:
+				sequence = try VC1Sequence(advanced: &b)
+			case 0x0E:
+				try sequence?.entryPoint(&b)
+			case 0x0D:
+				output += try decodePicture(b, simple: false, size: payload.count)
+			case 0x0B, 0x0C:
+				throw VC1Error.unsupported("slices and fields")
+			default:
+				break
+			}
+		}
+		return output
+	}
+}

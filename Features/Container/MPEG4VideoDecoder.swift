@@ -2,12 +2,44 @@ import CoreVideo
 import Foundation
 import Synchronization
 
-/// MPEG-4 Part 2 pictures with their times, as pixel buffers for the encoder.
-nonisolated final class MPEG4VideoDecoder: @unchecked Sendable {
-	struct Decoded: @unchecked Sendable {
-		var image: CVPixelBuffer
-		var pts: Int64
+/// A picture of a decoder the app implements itself, with its time.
+nonisolated struct OwnDecodedPicture: @unchecked Sendable {
+	var image: CVPixelBuffer
+	var pts: Int64
+}
+
+/// The decoders the app implements itself: packets in, pictures in presentation order out.
+nonisolated protocol OwnVideoDecoder: AnyObject {
+	func decode(_ packet: Packet) throws -> [OwnDecodedPicture]
+	func flush() -> [OwnDecodedPicture]
+}
+
+/// The codecs the app decodes itself.
+nonisolated enum OwnDecoders {
+	static func handles(_ codec: String) -> Bool { ["mpeg4", "wmv3", "vc1"].contains(codec) }
+
+	/// The decoder for the track, nil when it is not one of the codecs the app decodes itself.
+	static func make(track: MediaTrack) -> (any OwnVideoDecoder)? {
+		switch track.codec {
+		case "mpeg4": return MPEG4VideoDecoder(track: track)
+		case "wmv3", "vc1": return VC1VideoDecoder(track: track)
+		default: return nil
+		}
 	}
+
+	/// Whether the stream of the file is one the decoder for the codec takes; true for codecs of other decoders.
+	static func supports(codec: String, path: String) -> Bool {
+		switch codec {
+		case "mpeg4": return MPEG4VideoDecoder.supports(path: path)
+		case "wmv3", "vc1": return VC1VideoDecoder.supports(path: path)
+		default: return true
+		}
+	}
+}
+
+/// MPEG-4 Part 2 pictures with their times, as pixel buffers for the encoder.
+nonisolated final class MPEG4VideoDecoder: OwnVideoDecoder, @unchecked Sendable {
+	typealias Decoded = OwnDecodedPicture
 
 	private let decoder = MPEG4Decoder()
 	private var times: [Int64] = []
@@ -24,20 +56,20 @@ nonisolated final class MPEG4VideoDecoder: @unchecked Sendable {
 	}
 
 	/// The pictures that became ready with this packet; the times are those of the packets, handed out in order.
-	func decode(_ packet: Packet) throws -> [Decoded] {
+	func decode(_ packet: Packet) throws -> [OwnDecodedPicture] {
 		if let i = times.firstIndex(where: { $0 > packet.pts }) { times.insert(packet.pts, at: i) } else { times.append(packet.pts) }
 		if packet.duration > 0 { step = packet.duration }
 		return try pictures(decoder.decode(packet.data))
 	}
 
-	func flush() -> [Decoded] { pictures(decoder.flush()) }
+	func flush() -> [OwnDecodedPicture] { pictures(decoder.flush()) }
 
-	private func pictures(_ list: [MPEG4Picture]) -> [Decoded] {
+	private func pictures(_ list: [MPEG4Picture]) -> [OwnDecodedPicture] {
 		list.compactMap { picture in
 			let pts = times.isEmpty ? lastTime + step : times.removeFirst()
 			lastTime = pts
 			guard let image = Self.pixelBuffer(picture, width: width, height: height) else { return nil }
-			return Decoded(image: image, pts: pts)
+			return OwnDecodedPicture(image: image, pts: pts)
 		}
 	}
 

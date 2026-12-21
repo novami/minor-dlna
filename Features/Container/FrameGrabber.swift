@@ -18,7 +18,7 @@ nonisolated enum FrameGrabber {
 			reader = wrapped
 		}
 		let track = reader.file.tracks[v]
-		if track.codec == "mpeg4" { return mpeg4Picture(reader, track: track, index: v, at: seconds) }
+		if OwnDecoders.handles(track.codec) { return ownPicture(reader, track: track, index: v, at: seconds) }
 		_ = try? reader.seek(to: seconds)
 		var pending: [Packet] = []
 		var format = DecoderFormats.needsSample(track) ? nil : DecoderFormats.description(track)
@@ -55,9 +55,9 @@ nonisolated enum FrameGrabber {
 		return cg
 	}
 
-	/// MPEG-4 Part 2 is decoded by the app itself.
-	private static func mpeg4Picture(_ reader: PacketSource, track: MediaTrack, index: Int, at seconds: Double) -> CGImage? {
-		guard let decoder = MPEG4VideoDecoder(track: track) else { return nil }
+	/// MPEG-4 Part 2 and VC-1 are decoded by the app itself.
+	private static func ownPicture(_ reader: PacketSource, track: MediaTrack, index: Int, at seconds: Double) -> CGImage? {
+		guard let decoder = OwnDecoders.make(track: track) else { return nil }
 		_ = try? reader.seek(to: seconds)
 		var fed = 0
 		var found: CVPixelBuffer?

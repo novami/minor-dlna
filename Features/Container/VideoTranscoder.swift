@@ -33,8 +33,8 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 	private let annexB: Bool
 	/// MPEG-4 and VP9 without a setup record: the decoder is made from the first picture.
 	private let needsSample: Bool
-	/// MPEG-4 Part 2 is decoded by the app itself.
-	private let own: MPEG4VideoDecoder?
+	/// MPEG-4 Part 2 and VC-1 are decoded by the app itself.
+	private let own: (any OwnVideoDecoder)?
 	private var ownScale: Int64 = 90_000
 	private var avcC: [UInt8] = []
 	private var firstDuration: Int64 = 3600
@@ -48,8 +48,8 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 		self.trackIndex = trackIndex
 		annexB = input.inTransportForm && (input.codec == "h264" || input.codec == "hevc")
 		needsSample = !annexB && DecoderFormats.needsSample(input)
-		own = input.codec == "mpeg4" ? MPEG4VideoDecoder(track: input) : nil
-		if input.codec == "mpeg4", own == nil { return nil }
+		own = OwnDecoders.make(track: input)
+		if OwnDecoders.handles(input.codec), own == nil { return nil }
 		// At most 1080p, even sizes.
 		let scale = min(1.0, 1920.0 / Double(w))
 		outWidth = (Int(Double(w) * scale) + 1) & ~1
@@ -197,7 +197,7 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 		return drain()
 	}
 
-	private func take(_ pictures: [MPEG4VideoDecoder.Decoded], scale: Int64) {
+	private func take(_ pictures: [OwnDecodedPicture], scale: Int64) {
 		for d in pictures {
 			let picture = Decoded(pts: CMTime(value: d.pts, timescale: Int32(scale)), image: d.image)
 			decoded.withLock { $0.append(picture) }

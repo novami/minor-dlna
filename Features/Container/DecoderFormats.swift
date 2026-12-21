@@ -21,7 +21,7 @@ nonisolated enum DecoderFormats {
 
 	/// Whether the system decodes the codec on this Mac (AV1 only with a hardware decoder).
 	static func decodes(_ codec: String) -> Bool {
-		if codec == "mpeg4" { return true } // the app decodes it itself
+		if OwnDecoders.handles(codec) { return true } // the app decodes it itself
 		guard let type = codecType(codec) else { return false }
 		return codec == "av1" ? VTIsHardwareDecodeSupported(type) : true
 	}

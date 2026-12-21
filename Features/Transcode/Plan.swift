@@ -60,7 +60,7 @@ nonisolated struct Plan: Sendable, Equatable {
 		let vc = o.videoCodec ?? "", ac = o.audioCodec ?? ""
 		var decodes = ac.hasPrefix("pcm_") || decodableAudio.contains(ac)
 		if ac == "dts", let path = o.path { decodes = DTSDecoder.decodes(path: path) }
-		if vc == "mpeg4", plan.video != nil, plan.video != .copy, let path = o.path, !MPEG4VideoDecoder.supports(path: path) { return .direct }
+		if plan.video != nil, plan.video != .copy, let path = o.path, !OwnDecoders.supports(codec: vc, path: path) { return .direct }
 		switch plan.video {
 		case .copy where !copyableVideo.contains(vc): return .direct
 		case .h264 where !DecoderFormats.decodes(vc), .sdr where !DecoderFormats.decodes(vc): return .direct
