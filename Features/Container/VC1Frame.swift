@@ -7,22 +7,22 @@ nonisolated final class VC1Frame {
 	/// Size of the picture to show, within the macroblock aligned planes.
 	let width: Int
 	let height: Int
-	var y: [UInt8]
-	var u: [UInt8]
-	var v: [UInt8]
+	@exclusivity(unchecked) var y: [UInt8]
+	@exclusivity(unchecked) var u: [UInt8]
+	@exclusivity(unchecked) var v: [UInt8]
 	/// Quarter sample motion vectors per luma block, 0 for intra blocks.
-	var motionX: [Int16]
-	var motionY: [Int16]
-	var intra: [Bool]
-	var pts: Int64 = 0
+	@exclusivity(unchecked) var motionX: [Int16]
+	@exclusivity(unchecked) var motionY: [Int16]
+	@exclusivity(unchecked) var intra: [Bool]
+	@exclusivity(unchecked) var pts: Int64 = 0
 	/// Coded as an interlaced frame: samples above and below the picture repeat the edge line of the same field.
-	var interlaced = false
+	@exclusivity(unchecked) var interlaced = false
 	/// Of a field pair anchor: REFDIST and the motion data of the top and bottom field.
-	var referenceDistance = 0
-	var fields: [VC1FieldMotion?] = [nil, nil]
+	@exclusivity(unchecked) var referenceDistance = 0
+	@exclusivity(unchecked) var fields: [VC1FieldMotion?] = [nil, nil]
 	/// Range mapping of the entry point (advanced profile), applied when the picture is shown.
-	var rangeMapY: Int?
-	var rangeMapUV: Int?
+	@exclusivity(unchecked) var rangeMapY: Int?
+	@exclusivity(unchecked) var rangeMapUV: Int?
 
 	var yStride: Int { mbWidth * 16 }
 	var cStride: Int { mbWidth * 8 }

@@ -2,69 +2,70 @@ import Foundation
 
 /// A decoder for VC-1 (SMPTE ST 421) video of the simple, main and advanced profile, written from the published standard.
 nonisolated final class VC1Decoder {
+	// No runtime exclusivity checks on the decoder's state and frames: one thread uses them and the checks doubled the decode time.
 	nonisolated(unsafe) static var debug = false
-	var sequence: VC1Sequence?
-	var reference: VC1Frame?
-	var previousAnchor: VC1Frame?
-	var held: VC1Frame?
-	var remappedReference: VC1Frame?
-	var source = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
-	var interpolator = VC1Interpolator()
-	var forwardX: [Int16] = []
-	var forwardY: [Int16] = []
-	var backwardX: [Int16] = []
-	var backwardY: [Int16] = []
-	var scaleFactor = 0
-	var contextForward = VC1Vectors()
-	var contextBackward = VC1Vectors()
+	@exclusivity(unchecked) var sequence: VC1Sequence?
+	@exclusivity(unchecked) var reference: VC1Frame?
+	@exclusivity(unchecked) var previousAnchor: VC1Frame?
+	@exclusivity(unchecked) var held: VC1Frame?
+	@exclusivity(unchecked) var remappedReference: VC1Frame?
+	@exclusivity(unchecked) var source = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
+	@exclusivity(unchecked) var interpolator = VC1Interpolator()
+	@exclusivity(unchecked) var forwardX: [Int16] = []
+	@exclusivity(unchecked) var forwardY: [Int16] = []
+	@exclusivity(unchecked) var backwardX: [Int16] = []
+	@exclusivity(unchecked) var backwardY: [Int16] = []
+	@exclusivity(unchecked) var scaleFactor = 0
+	@exclusivity(unchecked) var contextForward = VC1Vectors()
+	@exclusivity(unchecked) var contextBackward = VC1Vectors()
 	/// Forward and backward prediction context of the field being decoded.
-	var contextFields = (VC1FieldMotion(), VC1FieldMotion())
+	@exclusivity(unchecked) var contextFields = (VC1FieldMotion(), VC1FieldMotion())
 	/// The data of the second field of the picture being decoded.
-	var secondField: VC1Bits?
-	var chromaOpposite: [Bool] = []
-	var current = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
-	var bits = VC1Bits([])
-	var header = VC1PictureHeader()
-	var lastRounding = 1
-	var frameLevelFlags = false
+	@exclusivity(unchecked) var secondField: VC1Bits?
+	@exclusivity(unchecked) var chromaOpposite: [Bool] = []
+	@exclusivity(unchecked) var current = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
+	@exclusivity(unchecked) var bits = VC1Bits([])
+	@exclusivity(unchecked) var header = VC1PictureHeader()
+	@exclusivity(unchecked) var lastRounding = 1
+	@exclusivity(unchecked) var frameLevelFlags = false
 
 	// Block level state of the picture being decoded; luma blocks first, then Cb, then Cr blocks.
-	var mbW = 0
-	var mbH = 0
-	var lumaW = 0
-	var chromaBase = 0
-	var chromaCount = 0
-	var dcQ: [Int32] = []
-	var acRow: [Int16] = []
-	var acColumn: [Int16] = []
-	var blockIntra: [Bool] = []
-	var stepDC: [Int16] = []
-	var stepAC: [Int16] = []
-	var codedBlock: [Bool] = []
-	var blockQuad: [UInt8] = []
-	var blockType: [UInt8] = []
-	var chromaMotionX: [Int16] = []
-	var chromaMotionY: [Int16] = []
-	var levelBits = 0
-	var runBits = 0
-	var firstMode3 = true
+	@exclusivity(unchecked) var mbW = 0
+	@exclusivity(unchecked) var mbH = 0
+	@exclusivity(unchecked) var lumaW = 0
+	@exclusivity(unchecked) var chromaBase = 0
+	@exclusivity(unchecked) var chromaCount = 0
+	@exclusivity(unchecked) var dcQ: [Int32] = []
+	@exclusivity(unchecked) var acRow: [Int16] = []
+	@exclusivity(unchecked) var acColumn: [Int16] = []
+	@exclusivity(unchecked) var blockIntra: [Bool] = []
+	@exclusivity(unchecked) var stepDC: [Int16] = []
+	@exclusivity(unchecked) var stepAC: [Int16] = []
+	@exclusivity(unchecked) var codedBlock: [Bool] = []
+	@exclusivity(unchecked) var blockQuad: [UInt8] = []
+	@exclusivity(unchecked) var blockType: [UInt8] = []
+	@exclusivity(unchecked) var chromaMotionX: [Int16] = []
+	@exclusivity(unchecked) var chromaMotionY: [Int16] = []
+	@exclusivity(unchecked) var levelBits = 0
+	@exclusivity(unchecked) var runBits = 0
+	@exclusivity(unchecked) var firstMode3 = true
 	/// The quantizer of the macroblock comes from VOPDQUANT, which takes no half step (7.1.1.7).
-	var alternateQuantizer = false
-	var intraOffset = 128
-	var defaultPredictor = false
-	var simpleDirection = false
-	var overlapActive = false
-	var overlapPlane: [[Int16]] = [[], [], []]
-	var intraBlockMap: [Bool] = []
-	var overlapFlags: [Bool] = []
+	@exclusivity(unchecked) var alternateQuantizer = false
+	@exclusivity(unchecked) var intraOffset = 128
+	@exclusivity(unchecked) var defaultPredictor = false
+	@exclusivity(unchecked) var simpleDirection = false
+	@exclusivity(unchecked) var overlapActive = false
+	@exclusivity(unchecked) var overlapPlane: [[Int16]] = [[], [], []]
+	@exclusivity(unchecked) var intraBlockMap: [Bool] = []
+	@exclusivity(unchecked) var overlapFlags: [Bool] = []
 	/// Per macroblock FIELDTX of an interlaced frame picture.
-	var fieldTxMB: [Bool] = []
+	@exclusivity(unchecked) var fieldTxMB: [Bool] = []
 	/// Macroblock type of an interlaced frame P picture: 0 1-MV, 1 2 field MV, 2 4 frame MV, 3 4 field MV, 4 intra, 255 not decoded yet.
-	var mbKind: [UInt8] = []
+	@exclusivity(unchecked) var mbKind: [UInt8] = []
 	/// The first prediction of a macroblock that is predicted from two pictures, all three planes.
-	var savedPart = [UInt8](repeating: 0, count: 384)
-	var workspace = [Int32](repeating: 0, count: 64)
-	var quantized = [Int32](repeating: 0, count: 64)
+	@exclusivity(unchecked) var savedPart = [UInt8](repeating: 0, count: 384)
+	@exclusivity(unchecked) var workspace = [Int32](repeating: 0, count: 64)
+	@exclusivity(unchecked) var quantized = [Int32](repeating: 0, count: 64)
 
 	static let codedSets: [VC1VLC] = VC1Tables.coefficientSets.map { VC1VLC($0.code) }
 	static let intraLumaDC = [VC1VLC(VC1Tables.dcLowLuma), VC1VLC(VC1Tables.dcHighLuma)]
