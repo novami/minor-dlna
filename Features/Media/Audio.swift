@@ -1,6 +1,6 @@
 import Foundation
 
-/// Music metadata: the folder layout "Artist/Album/01 Title.ext" first, tags from ffprobe override it once probed.
+/// Music metadata: the folder layout "Artist/Album/01 Title.ext" first, tags from the file override it once probed.
 nonisolated enum AudioMeta {
 	static let unknownArtist = "Neznámý interpret"
 	// swiftlint:disable:next force_try

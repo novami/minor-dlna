@@ -31,6 +31,7 @@ nonisolated struct HTTPStatus: Hashable, Sendable {
 	static let uriTooLong = HTTPStatus(code: 414, reason: "URI Too Long")
 	static let rangeNotSatisfiable = HTTPStatus(code: 416, reason: "Range Not Satisfiable")
 	static let unprocessableContent = HTTPStatus(code: 422, reason: "Unprocessable Content")
+	static let unsupportedMediaType = HTTPStatus(code: 415, reason: "Unsupported Media Type")
 	static let tooManyRequests = HTTPStatus(code: 429, reason: "Too Many Requests")
 	static let headerFieldsTooLarge = HTTPStatus(code: 431, reason: "Request Header Fields Too Large")
 	static let internalServerError = HTTPStatus(code: 500, reason: "Internal Server Error")

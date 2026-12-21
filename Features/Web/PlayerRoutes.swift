@@ -3,7 +3,7 @@ import Foundation
 /// The web player: files the browser plays are served directly, others as fragmented MP4 (HLS in Safari)
 /// started at a given time. Seeking in a converted stream restarts it from the new time.
 nonisolated extension WebRoutes {
-	/// No conversion keeps the colours of Dolby Vision profile 5 without libplacebo, which the bundled ffmpeg lacks.
+	/// No conversion keeps the colours of Dolby Vision profile 5 that the app cannot map to SDR.
 	static let dv5Unsupported = "Video je v Dolby Vision profilu 5, který tento prohlížeč neumí. Přehrajte ho na televizi."
 
 	struct PlayInfo: Encodable {
@@ -25,7 +25,7 @@ nonisolated extension WebRoutes {
 			if let denied = guarding(req, .login) { return denied }
 			let q = req.query
 			guard let (o, path, plan) = playable(q["id"], hevc: q["hevc"] == "1") else { return error(.notFound, "Položka už neexistuje.") }
-			if o.videoCodec == "hevc", q["dv"] != "1", transcoder.available, await transcoder.probeHDR(path).isDV5 {
+			if o.videoCodec == "hevc", q["dv"] != "1", await transcoder.probeHDR(path).isDV5 {
 				return error(.unprocessableContent, Self.dv5Unsupported)
 			}
 			let num = o.id.dropFirst()
@@ -36,20 +36,7 @@ nonisolated extension WebRoutes {
 			                     src: plan.isDirect ? DIDL.mediaPath(o) : "/api/play/\(num)/stream.mp4",
 			                     next: catalog.nextEpisode(o.id).map { .init(id: $0.id, title: $0.title) }))
 		}
-		r.get("/api/play/:id/stream.mp4") { req in
-			if let denied = guarding(req, .login) { return denied }
-			let q = req.query
-			guard let (o, path, plan) = playable(req.parameters["id"], hevc: q["hevc"] == "1") else { return HTTPResponse(status: .notFound) }
-			if plan.isDirect { return HTTPResponse(status: .found, headers: [.location: DIDL.mediaPath(o)]) }
-			guard let lease = await transcoder.acquire() else { return error(.serviceUnavailable, HLSSessions.errBusy) }
-			let start = seconds(q["t"])
-			let args = Transcoder.mp4Args(plan, o, path: path, start: start)
-			let session = TranscodeSession(title: o.title, client: req.remoteIP, plan: "web-" + plan.key)
-			return HTTPResponse(status: .ok, headers: [.contentType: plan.video == nil ? "audio/mp4" : "video/mp4", .cacheControl: "no-store"],
-			                body: .stream { [transcoder] writer in
-			                	try await transcoder.stream(args, session: session, from: start, lease: lease, to: writer)
-			                })
-		}
+		r.get("/api/play/:id/stream.mp4") { req in await streamMP4(req) }
 		r.post("/api/play/start") { req in
 			if let denied = guarding(req, .login) { return denied }
 			struct Body: Decodable {
@@ -138,7 +125,26 @@ nonisolated extension WebRoutes {
 	private func playable(_ id: String?, hevc: Bool) -> (CatalogObject, String, Plan)? {
 		guard let id, case let n = id.first == "I" ? id.dropFirst() : Substring(id), Int64(n) != nil,
 		      let o = catalog.media(n), let path = o.path, let kind = o.format?.kind, kind == .video || kind == .audio else { return nil }
-		return (o, path, transcoder.available ? Plan.decideBrowser(o, hevc: hevc) : .direct)
+		return (o, path, Plan.decideBrowser(o, hevc: hevc))
+	}
+
+	/// Fragmented MP4 over one response, for players that do not take HLS.
+	private func streamMP4(_ req: HTTPRequest) async -> HTTPResponse {
+		if let denied = guarding(req, .login) { return denied }
+		let q = req.query
+		guard let (o, path, plan) = playable(req.parameters["id"], hevc: q["hevc"] == "1") else { return HTTPResponse(status: .notFound) }
+		if plan.isDirect { return HTTPResponse(status: .found, headers: [.location: DIDL.mediaPath(o)]) }
+		let start = seconds(q["t"])
+		let mime = plan.video == nil ? "audio/mp4" : "video/mp4"
+		// The app cuts the stream into fragments itself, copying or converting video and audio.
+		let native = [.copy, .h264, .sdr, nil].contains(plan.video) && [.copy, .aac, nil].contains(plan.audio)
+			? await NativeRemux.open(path: path, start: start, kind: .fragmentedMP4, video: plan.video, audio: plan.audio) : nil
+		guard let native else { return error(.unsupportedMediaType, "Tento formát nelze převést.") }
+		guard let lease = await transcoder.acquire() else { return error(.serviceUnavailable, HLSSessions.errBusy) }
+		let session = TranscodeSession(title: o.title, client: req.remoteIP, plan: "web-" + plan.key)
+		return HTTPResponse(status: .ok, headers: [.contentType: mime, .cacheControl: "no-store"], body: .stream { [transcoder] writer in
+			try await transcoder.stream(native: native, session: session, lease: lease, to: writer)
+		})
 	}
 
 	private func seconds(_ v: String?) -> Double {

@@ -9,15 +9,6 @@ struct OverviewView: View {
 				LabeledContent("Název na televizi", value: model.settings.name)
 				LabeledContent("Stav") { Text(model.statusText).textSelection(.enabled) }
 			}
-			if let st = model.status, !st.ffmpeg || !st.ffprobe {
-				Section {
-					Label {
-						Text("Chybí \(st.ffmpeg ? "ffprobe" : "ffmpeg"). Bez něj se nepřevádí formáty, které televize neumí, a chybí délky, náhledy a tagy hudby. Nainstalujte aplikaci znovu.")
-					} icon: {
-						Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-					}
-				}
-			}
 			LibrariesSection(status: model.status) { SettingsWindow.shared.show(model: model) }
 			TranscodesSection(sessions: model.status?.transcodes ?? [])
 			Section("Zařízení") {

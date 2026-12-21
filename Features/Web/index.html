@@ -6,7 +6,7 @@
 <title>MinorDLNA</title>
 <style>
 :root { color-scheme: light dark; font: 16px/1.4 -apple-system, system-ui, sans-serif; --line: color-mix(in srgb, currentColor 15%, transparent); }
-body { max-width: 46rem; margin: 0 auto; padding: 1rem 1rem 9rem; }
+body { max-width: 46rem; margin: 0 auto; padding: 1rem 1rem 12rem; }
 h1 { font-size: 1.4rem; margin: 0; }
 .muted { opacity: .6; }
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 1rem; margin: 1rem 0; }
@@ -15,6 +15,8 @@ h1 { font-size: 1.4rem; margin: 0; }
 input, button, select { font: inherit; padding: .45rem .7rem; border-radius: 8px; }
 input, select { border: 1px solid color-mix(in srgb, currentColor 30%, transparent); background: transparent; color: inherit; }
 input[type=search], #pw { width: 100%; box-sizing: border-box; }
+/* The text field box would push a slider past its row and its thumb off the track. */
+input[type=range] { padding: 0; border: 0; margin: 0; }
 button { border: 0; background: #e8641e; color: #fff; cursor: pointer; }
 button.plain { background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; }
 button:disabled { opacity: .4; cursor: default; }
@@ -32,6 +34,7 @@ progress { width: 60px; height: 6px; }
 #dock > div > div { max-width: 46rem; margin: 0 auto; }
 #music img { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; }
 #seek, #m-seek { width: 100%; }
+#r-skip { justify-content: center; margin-top: .4rem; }
 .player { position: fixed; inset: 0; z-index: 10; background: #000; color: #fff; }
 .player video { width: 100%; height: 100%; }
 .player video::-webkit-media-text-track-container { bottom: 6.5rem; }
@@ -51,7 +54,7 @@ progress { width: 60px; height: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .ticks { display: inline-flex; flex-direction: column; width: 9rem; }
 .ticks input { width: 100%; margin: 0; }
-.dots { display: flex; justify-content: space-between; padding: 0 7px; }
+.dots { display: flex; justify-content: space-between; padding: 0 9px; }
 .dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .45; }
 footer { text-align: center; font-size: .75rem; margin-top: 2rem; }
 .error { color: #d33; }
@@ -93,6 +96,7 @@ footer { text-align: center; font-size: .75rem; margin-top: 2rem; }
     <button id="r-mute" class="plain" aria-label="Ztlumit nebo obnovit zvuk" hidden>🔇</button><span id="r-volbox" class="ticks" hidden><input id="r-vol" type="range" min="0" max="100" step="10"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
   </div>
   <div class="bar sub"><span id="r-pos"></span><input id="seek" class="grow" type="range" min="0" value="0"><span id="r-dur"></span></div>
+  <div id="r-skip" class="bar"><button class="plain" data-skip="-60">−60 s</button><button class="plain" data-skip="-10">−10 s</button><button class="plain" data-skip="10">+10 s</button><button class="plain" data-skip="60">+60 s</button></div>
 </div></div>
 </div>
 <script>
@@ -105,11 +109,15 @@ const states = { STARTING: 'Spouštím…', WAKING: 'Zapínám televizi…', PLA
 let stack = [], listed = [], tvs = { devices: [], status: null }, dragging = false, lastItem = null;
 
 function showError(msg) { $('error').textContent = msg || ''; }
+// The browser's own network errors ("Load failed", "Failed to fetch") are in English.
+const OFFLINE = 'Server neodpovídá. Zkontrolujte, že MinorDLNA běží a jste ve stejné síti.';
+const offline = () => { throw new Error(OFFLINE); };
+const failed = status => 'Požadavek selhal (HTTP ' + status + ').';
 async function api(url, body) {
-  const r = body === undefined ? await fetch(url) : await post(url, body);
+  const r = await (body === undefined ? fetch(url) : post(url, body)).catch(offline);
   if (r.status === 401) { loginForm(); throw new Error('login'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  if (!r.ok) throw new Error(j.error || failed(r.status));
   return j;
 }
 function loginForm() { $('login').hidden = false; $('app').hidden = true; $('remote').hidden = true; }
@@ -117,10 +125,9 @@ function show(entries, empty) { listed = entries; $('list').replaceChildren(...(
 function reloadList() { const top = stack[stack.length - 1]; if (top && !$('q').value.trim()) open(top.id); }
 
 async function load() {
-  const r = await fetch('/api/state');
-  if (r.status === 401) return loginForm();
-  if (!r.ok) return showError(await r.text());
-  const s = await r.json();
+  let s;
+  try { s = await api('/api/state'); } catch (e) { if (e.message !== 'login') showError(e.message); return; }
+  showError();
   document.title = s.name;
   $('name').textContent = s.name;
   $('version').textContent = s.version;
@@ -224,7 +231,7 @@ function renderTV() {
   $('r-mute').hidden = $('r-volbox').hidden = !(live && s.canVolume);
   $('r-mute').textContent = s.muted ? '🔇' : '🔊';
   if (document.activeElement !== $('r-vol')) $('r-vol').value = s.volume;
-  $('seek').parentElement.hidden = !(live && s.durationMs > 0);
+  $('seek').parentElement.hidden = $('r-skip').hidden = !(live && s.durationMs > 0);
   $('seek').max = s.durationMs;
   if (!dragging) { $('seek').value = s.positionMs; $('r-pos').textContent = time(s.positionMs); }
   $('r-dur').textContent = time(s.durationMs);
@@ -233,7 +240,7 @@ function renderTV() {
   lastItem = live ? s.itemID : null;
 }
 async function refreshTV(action, body) {
-  try { tvs = await api('/api/tv' + (action ? '/' + action : ''), action ? body || {} : undefined); renderTV(); if (action) showError(); }
+  try { tvs = await api('/api/tv' + (action ? '/' + action : ''), action ? body || {} : undefined); renderTV(); if (action || $('error').textContent === OFFLINE) showError(); }
   catch (e) { if (e.message !== 'login') showError(e.message); }
 }
 async function play(e, fromStart) {
@@ -265,7 +272,18 @@ async function sendVolume() {
 }
 $('r-vol').addEventListener('input', () => { volWant = +$('r-vol').value; sendVolume(); });
 $('seek').addEventListener('input', () => { dragging = true; $('r-pos').textContent = time(+$('seek').value); });
-$('seek').addEventListener('change', async () => { await cmd('seek', +$('seek').value); dragging = false; });
+$('seek').addEventListener('change', () => seekTV(+$('seek').value));
+// Like the volume. Quick taps add up: the next one counts from the asked position, not from the TV's.
+let seekBusy = false, seekWant = null;
+async function seekTV(ms) {
+  seekWant = ms; dragging = true;
+  $('seek').value = ms; $('r-pos').textContent = time(ms);
+  if (seekBusy) return;
+  seekBusy = true;
+  while (seekWant !== null) { const v = seekWant; seekWant = null; await cmd('seek', v); }
+  seekBusy = dragging = false;
+}
+for (const b of $('r-skip').children) b.addEventListener('click', () => seekTV(Math.max(0, Math.min(+$('seek').value + b.dataset.skip * 1000, +$('seek').max - 5000))));
 setInterval(() => { if (!$('app').hidden && !document.hidden) refreshTV(); }, 2000);
 
 // ---------- playing in this browser ----------
@@ -314,7 +332,7 @@ function mediaStream(m) {
       this.open(st.info, this.abs(), true).catch(() => {});
       return true;
     },
-    close() { stopHLS(); m.pause(); m.removeAttribute('src'); m.load(); st.info = null; }, // load() aborts the download, which stops ffmpeg
+    close() { stopHLS(); m.pause(); m.removeAttribute('src'); m.load(); st.info = null; }, // load() aborts the download, which stops the conversion
   };
 }
 
@@ -566,12 +584,13 @@ $('m-seek').addEventListener('change', () => { music.dragging = false; music.ms.
 
 $('login').addEventListener('submit', async e => {
   e.preventDefault();
-  const r = await post('/api/login', { password: $('pw').value });
+  const r = await post('/api/login', { password: $('pw').value }).catch(() => null);
+  if (!r) return $('login-error').textContent = OFFLINE;
   if (r.ok) { $('pw').value = ''; $('login-error').textContent = ''; return load(); }
   const j = await r.json().catch(() => ({}));
   $('login-error').textContent = j.error || 'Přihlášení selhalo.';
 });
-$('logout').addEventListener('click', async () => { await post('/api/logout'); load(); });
+$('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); load(); });
 load();
 </script>
 </body>

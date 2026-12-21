@@ -4,5 +4,5 @@ Swiftový mediální server pro macOS (DLNA/UPnP + web, cíl LG webOS 22+). Pře
 
 ## Pravidla
 - Složky v repu velkým písmenem (výjimka `.github`). Dokumentace jen README, CHANGELOG, SECURITY, CONTRIBUTING; žádné návrhy/plány v souborech.
-- Závislosti jen `minor-swift-core` a přibalený LGPL ffmpeg.
+- Závislosti jen `minor-swift-core`. Média zpracovává vlastní kód a systémové kodeky.
 - Testy: `xcodebuild test -scheme MinorDLNA -destination 'platform=macOS,arch=arm64'`; lint `swiftlint lint --strict`. SSDP/multicast testy běží jen mimo sandbox nástroje.

@@ -27,7 +27,7 @@ disabled_rules:
   - nesting
   - large_tuple
   - inclusive_language
-  - optional_data_string_conversion # invalid UTF-8 from ffmpeg and tags must decode leniently
+  - optional_data_string_conversion # invalid UTF-8 in tags must decode leniently
 
 line_length:
   warning: 200

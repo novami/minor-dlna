@@ -140,9 +140,6 @@ struct TranscodeTab: View {
 	var body: some View {
 		@Bindable var model = model
 		Form {
-			if model.status?.ffmpeg == false {
-				Text("ffmpeg nenalezen, převod nefunguje. Nainstalujte aplikaci znovu.").foregroundStyle(.orange)
-			}
 			Section {
 				LabeledContent("Nejvýš souběžných převodů") {
 					HStack(spacing: 8) {

@@ -62,7 +62,6 @@ nonisolated final class LibraryScanner: BackgroundService {
 		self.libraries = libraries
 		self.prober = prober
 		self.onChange = onChange
-		if !prober.available { AppLog.library.warning("ffprobe not found, durations and music tags stay unknown") }
 	}
 
 	func run() async {

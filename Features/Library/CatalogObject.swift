@@ -25,7 +25,7 @@ nonisolated struct CatalogObject: Sendable, Equatable {
 	var track: Int?
 	var subtitle: String?
 	var orientation: Int?
-	// From ffprobe, for the transcoding decision.
+	// From the container readers, for the transcoding decision.
 	var container: String?
 	var videoCodec: String?
 	var audioCodec: String?

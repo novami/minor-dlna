@@ -13,7 +13,7 @@ import Synchronization
 nonisolated struct LibraryCatalog: Sendable {
 	let db: Database
 	let libraries: [IndexedLibrary]
-	/// Videos get a frame as thumbnail (needs ffmpeg).
+	/// Videos get a frame as thumbnail.
 	var videoArt = false
 	let pathGuard: PathGuard
 	private let facets = FacetCache()

@@ -29,7 +29,7 @@ nonisolated struct TVError: Error, Equatable, CustomStringConvertible {
 nonisolated struct UPnPFault: Error, CustomStringConvertible {
 	let code: Int
 	let message: String
-	var description: String { "UPnP \(code): \(message)" }
+	var description: String { "chyba UPnP \(code) (\(message))" }
 }
 
 nonisolated enum UPnPClient {
@@ -108,7 +108,7 @@ nonisolated enum UPnPClient {
 		let status = (res as? HTTPURLResponse)?.statusCode ?? 0
 		let (out, fault) = parseResponse(data)
 		if let fault { throw fault }
-		guard status == 200 else { throw TVError("\(action): HTTP \(status)") }
+		guard status == 200 else { throw TVError("Televize odpověděla na \(action) chybou HTTP \(status).") }
 		return out
 	}
 

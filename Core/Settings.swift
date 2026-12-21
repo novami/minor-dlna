@@ -67,7 +67,7 @@ nonisolated struct Settings: Codable, Equatable, Sendable {
 }
 
 nonisolated struct TranscodeSettings: Codable, Equatable, Sendable {
-	/// Concurrent ffmpeg processes.
+	/// Concurrent conversions.
 	var maxSessions: Int
 	/// The TV decodes DTS (differs by model line).
 	var dts: Bool

@@ -23,10 +23,10 @@ nonisolated struct Routes: Sendable {
 		self.store = store
 		transcoder = Transcoder(maxSessions: config.transcode.maxSessions)
 		profiles = ClientProfiles(dts: config.transcode.dts, chosen: config.transcode.clients)
-		catalog = LibraryCatalog(db: store.reader, libraries: libraries, videoArt: thumbnails.ffmpeg != nil)
+		catalog = LibraryCatalog(db: store.reader, libraries: libraries, videoArt: true)
 		let cds = Eventer { [("SystemUpdateID", String(store.updateID())), ("ContainerUpdateIDs", "")] }
 		self.cds = cds
-		tv = TVController(store: store, catalog: catalog, port: config.port, profiles: profiles, transcode: transcoder.available,
+		tv = TVController(store: store, catalog: catalog, port: config.port, profiles: profiles, transcode: true,
 		                  autoNext: config.autoNextEpisode) {
 			_ = try? store.bumpUpdateID()
 			Task { await cds.notifyAll() }
@@ -89,7 +89,6 @@ nonisolated struct Routes: Sendable {
 
 	private func client(_ req: HTTPRequest) -> Client {
 		let baseURL = "http://" + (req.authority ?? "localhost:\(config.port)")
-		guard transcoder.available else { return Client(baseURL: baseURL) }
 		// Older Sony TVs name themselves only in X-AV-Client-Info.
 		let ident = (req.headers[.userAgent] ?? "") + " " + (req.headers[.avClientInfo] ?? "")
 		return Client(baseURL: baseURL, profile: profiles.profile(ip: req.remoteIP, ident: ident))
@@ -217,7 +216,7 @@ nonisolated struct Routes: Sendable {
 
 	private func transcode(_ req: HTTPRequest) async -> HTTPResponse {
 		let file = req.parameters["file"] ?? ""
-		guard transcoder.available, let plan = Plan(key: file.prefix { $0 != "." }),
+		guard let plan = Plan(key: file.prefix { $0 != "." }),
 		      let item = req.parameters["item"], Int64(item) != nil, let obj = catalog.media(Substring(item)),
 		      let path = obj.path, let kind = obj.format?.kind, kind == .video || kind == .audio,
 		      plan.video == nil || kind == .video else { return HTTPResponse(status: .notFound) }
@@ -227,24 +226,31 @@ nonisolated struct Routes: Sendable {
 		captions(obj, req, &h)
 		var start = 0.0
 		let dur = Double(obj.durationMs ?? 0) / 1000
-		// A live conversion cannot use Range, so the TV seeks by time: ffmpeg restarts at the asked position.
+		var seekTo: Double?
+		// A live conversion cannot use Range, so the TV seeks by time: the stream restarts at the asked position.
 		if let tsr = req.headers[.timeSeekRange] {
 			guard let from = Transcoder.parseNPT(tsr), dur <= 0 || from < dur else { return HTTPResponse(status: .rangeNotSatisfiable, headers: h) }
 			start = from
-			// A copied stream starts at the keyframe before, and the reply says where it really starts.
-			if plan.video != nil, plan.video == .copy || plan.audio == .copy { start = await transcoder.keyframe(path, before: start) }
-			if dur > 0 { h[.timeSeekRange] = String(format: "npt=%.3f-%.3f/%.3f", start, dur, dur) }
+			seekTo = from
 		}
+		// The app's own readers and muxers do all of it: copying, converting audio and video, FLAC for music.
+		var native: NativeRemux?
+		if plan.video == .copy || plan.video == .h264, [.copy, .aac, .ac3, nil].contains(plan.audio) {
+			native = await NativeRemux.open(path: path, start: start, video: plan.video, audio: plan.audio)
+		} else if plan.video == nil, plan.audio == .flac {
+			native = await NativeRemux.open(path: path, start: start, kind: .flac)
+		}
+		guard let native else { return HTTPResponse.text("Tento formát nelze převést.", status: .unsupportedMediaType, headers: h) }
+		start = native.start
+		if seekTo != nil, dur > 0 { h[.timeSeekRange] = String(format: "npt=%.3f-%.3f/%.3f", start, dur, dur) }
 		if req.method == .head { return HTTPResponse(status: .ok, headers: h) }
 		guard let lease = await transcoder.acquire() else {
 			AppLog.server.warning("transcode refused, all sessions busy")
 			return HTTPResponse.text("Všechny převody jsou obsazené, zkuste to za chvíli.", status: .serviceUnavailable)
 		}
-		let args = Transcoder.args(plan, path: path, start: start,
-		                           decodesInHardware: Transcoder.decodesInHardware(obj))
 		let session = TranscodeSession(title: obj.title, client: req.remoteIP, plan: plan.key)
-		return HTTPResponse(status: .ok, headers: h, body: .stream { [transcoder, start] writer in
-			try await transcoder.stream(args, session: session, from: start, lease: lease, to: writer)
+		return HTTPResponse(status: .ok, headers: h, body: .stream { [transcoder] writer in
+			try await transcoder.stream(native: native, session: session, lease: lease, to: writer)
 		})
 	}
 

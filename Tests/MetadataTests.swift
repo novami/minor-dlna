@@ -16,6 +16,11 @@ final class MetadataTests: XCTestCase {
 		XCTAssertTrue(TitleMatch.searchTitles("Film - Režisérská verze") == ["Film - Režisérská verze", "Film"])
 	}
 
+	func testOverviewNamesItsSource() {
+		XCTAssertEqual(WikidataClient.credited("Text.", wiki: "cs", title: "Muž se železnou maskou"),
+		               "Text.\n\nZdroj: Wikipedie, CC BY-SA 4.0, cs.wikipedia.org/wiki/Muž_se_železnou_maskou")
+	}
+
 	func testWikidataEntity() throws {
 		let json = #"""
 		{"labels": {"en": {"value": "Cosy Dens"}, "cs": {"value": "Pelíšky"}},

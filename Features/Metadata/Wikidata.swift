@@ -179,13 +179,18 @@ nonisolated struct WikidataClient: Sendable {
 		// Czech article text; the English article more often has the poster as its image.
 		for wiki in ["cs", "en"] {
 			guard let title = e.sitelink("\(wiki)wiki"), let s = try? await summary(wiki, title) else { continue }
-			if d.overview == nil, let x = s["extract"] as? String, !x.isEmpty { d.overview = x }
+			if d.overview == nil, let x = s["extract"] as? String, !x.isEmpty { d.overview = Self.credited(x, wiki: wiki, title: title) }
 			if d.posterURL == nil, let t = s["thumbnail"] as? [String: Any], let w = t["width"] as? Int, let h = t["height"] as? Int, h > w,
 			   let src = (t["source"] as? String).flatMap(URL.init(string:)) {
 				d.posterURL = src
 			}
 		}
 		return d
+	}
+
+	/// Wikipedia text is CC BY-SA: it goes out with its source and licence wherever the overview is shown.
+	static func credited(_ text: String, wiki: String, title: String) -> String {
+		"\(text)\n\nZdroj: Wikipedie, CC BY-SA 4.0, \(wiki).wikipedia.org/wiki/\(title.replacingOccurrences(of: " ", with: "_"))"
 	}
 
 	private func summary(_ wiki: String, _ title: String) async throws -> [String: Any] {

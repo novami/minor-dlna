@@ -16,7 +16,7 @@ nonisolated struct Plan: Sendable, Equatable {
 	/// "copy-ac3", "x-flac"
 	var key: String { (video?.rawValue ?? "x") + "-" + (audio?.rawValue ?? "x") }
 
-	/// Accepts only known values, so URL input never reaches ffmpeg arguments directly.
+	/// Accepts only known values.
 	init?(key: some StringProtocol) {
 		let p = key.split(separator: "-", omittingEmptySubsequences: false)
 		guard p.count == 2 else { return nil }
@@ -44,11 +44,43 @@ nonisolated struct Plan: Sendable, Equatable {
 	/// MPEG-TS can carry these when copying.
 	private static let tsAudio: Set<String> = ["aac", "ac3", "eac3", "mp3", "mp2", "dts"]
 
+	/// What the app itself can decode: the system codecs for video and audio, and its own decoders for Vorbis and FLAC.
+	private static let decodableAudio: Set<String> = ["aac", "ac3", "eac3", "mp3", "mp2", "mp1", "flac", "alac", "opus", "vorbis", "dts"]
+	/// Video that fits MPEG-TS and fragmented MP4 as it is.
+	private static let copyableVideo: Set<String> = ["h264", "hevc", "mpeg2video", "mpeg1video"]
+	private static let copyableAudio: Set<String> = ["aac", "ac3", "eac3", "dts", "mp3", "mp2", "mp1"]
+
+	/// Containers the app reads packets from.
+	private static let readableContainers: Set<String> = ["matroska", "mov", "avi", "ogg", "mpegts", "mpeg", "flac", "wav", "mp3", "aac"]
+
+	/// The plan, or direct play when the app cannot make it (a codec it does not decode): the player tries the original.
+	private static func feasible(_ plan: Plan, _ o: CatalogObject) -> Plan {
+		if plan.isDirect { return plan }
+		guard let first = o.container?.split(separator: ",").first, readableContainers.contains(String(first)) else { return .direct }
+		let vc = o.videoCodec ?? "", ac = o.audioCodec ?? ""
+		var decodes = ac.hasPrefix("pcm_") || decodableAudio.contains(ac)
+		if ac == "dts", let path = o.path { decodes = DTSDecoder.decodes(path: path) }
+		if plan.video != nil, plan.video != .copy, let path = o.path, !OwnDecoders.supports(codec: vc, path: path) { return .direct }
+		switch plan.video {
+		case .copy where !copyableVideo.contains(vc): return .direct
+		case .h264 where !DecoderFormats.decodes(vc), .sdr where !DecoderFormats.decodes(vc): return .direct
+		default: break
+		}
+		switch plan.audio {
+		case .copy where !copyableAudio.contains(ac): return .direct
+		case .aac where !decodes, .ac3 where !decodes, .flac where !decodes: return .direct
+		default: break
+		}
+		return plan
+	}
+
 	/// Direct play when the profile allows it, otherwise the cheapest conversion.
-	static func decide(_ p: Profile, _ o: CatalogObject) -> Plan {
+	static func decide(_ p: Profile, _ o: CatalogObject) -> Plan { feasible(plan(p, o), o) }
+
+	private static func plan(_ p: Profile, _ o: CatalogObject) -> Plan {
 		guard let kind = o.format?.kind, kind != .image else { return .direct }
 		let container = o.container?.split(separator: ",").first.map(String.init) ?? ""
-		// Unknown details (no ffprobe yet or it failed): try direct play rather than guessing.
+		// Unknown details (not probed yet or it failed): try direct play rather than guessing.
 		if container.isEmpty || (kind == .video && (o.videoCodec ?? "").isEmpty) { return .direct }
 		let containerOK = p.containers?.contains(container) ?? true
 		let audioOK = o.audioCodec.map { p.audioCodecs?.contains($0) ?? true } ?? true
@@ -73,7 +105,9 @@ nonisolated struct Plan: Sendable, Equatable {
 
 	/// Direct play of what every current browser plays from an MP4/MP3/FLAC file, otherwise fragmented MP4
 	/// with H.264 (HEVC when the browser decodes it) and AAC.
-	static func decideBrowser(_ o: CatalogObject, hevc: Bool) -> Plan {
+	static func decideBrowser(_ o: CatalogObject, hevc: Bool) -> Plan { feasible(browserPlan(o, hevc: hevc), o) }
+
+	private static func browserPlan(_ o: CatalogObject, hevc: Bool) -> Plan {
 		guard let kind = o.format?.kind, kind == .video || kind == .audio,
 		      let container = o.container?.split(separator: ",").first.map(String.init), !container.isEmpty else { return .direct }
 		if kind == .audio {
