@@ -17,7 +17,18 @@ nonisolated extension VC1Decoder {
 
 	/// The reference with the luma and color difference samples remapped as the picture header asks (8.3.8).
 	func intensityCompensated(_ ref: VC1Frame) -> VC1Frame {
-		guard let (lumaScale, lumaShift) = header.intensity else { return ref }
+		guard let parameters = header.intensity else { return ref }
+		let (lutY, lutC) = intensityTables(parameters)
+		let out = ref.copy()
+		out.y = ref.y.map { lutY[Int($0)] }
+		out.u = ref.u.map { lutC[Int($0)] }
+		out.v = ref.v.map { lutC[Int($0)] }
+		return out
+	}
+
+	/// The luma and color difference remapping of LUMSCALE and LUMSHIFT.
+	func intensityTables(_ parameters: (scale: Int, shift: Int)) -> ([UInt8], [UInt8]) {
+		let (lumaScale, lumaShift) = parameters
 		var scale: Int, shift: Int
 		if lumaScale == 0 {
 			scale = -64
@@ -29,11 +40,7 @@ nonisolated extension VC1Decoder {
 		}
 		let lutY = (0..<256).map { UInt8(max(0, min(255, (scale * $0 + shift + 32) >> 6))) }
 		let lutC = (0..<256).map { UInt8(max(0, min(255, (scale * ($0 - 128) + 128 * 64 + 32) >> 6))) }
-		let out = ref.copy()
-		out.y = ref.y.map { lutY[Int($0)] }
-		out.u = ref.u.map { lutC[Int($0)] }
-		out.v = ref.v.map { lutC[Int($0)] }
-		return out
+		return (lutY, lutC)
 	}
 
 	// MARK: Macroblocks
@@ -49,7 +56,7 @@ nonisolated extension VC1Decoder {
 		}
 	}
 
-	private func setMacroblockIntra(mbX: Int, mbY: Int, chroma: Bool) {
+	func setMacroblockIntra(mbX: Int, mbY: Int, chroma: Bool) {
 		blockIntra[chromaBase + mbY * mbW + mbX] = chroma
 		blockIntra[chromaBase + chromaCount + mbY * mbW + mbX] = chroma
 	}

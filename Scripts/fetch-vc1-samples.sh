@@ -26,3 +26,5 @@ fetch wmv3_main_b.mkv "$BASE/WMV9/BI-frames/psychonauts.wmv"
 fetch vc1_adv_b.mkv "$BASE/WVC1/Test_1440x576_WVC1_6Mbps.wmv" 0-8000000
 # Advanced profile, interlaced frame pictures (I, P and B) from a transport stream.
 fetch vc1_interlaced.mkv "$BASE/WVC1/vc1-interlaced-bframes.m2ts" 0-14000000
+# Advanced profile, field pictures (I and P fields).
+fetch vc1_field.mkv "$BASE/WVC1/glitch-ffvc1.avi"

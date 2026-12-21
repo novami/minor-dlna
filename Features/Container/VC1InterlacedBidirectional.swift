@@ -210,14 +210,14 @@ nonisolated extension VC1Decoder {
 		return lines.flatMap { line in (0..<size).map { line * rowBytes + mbX * size + $0 } }
 	}
 
-	private func copyPart(_ plane: Int, mbX: Int, mbY: Int, field: Bool, part: Int) -> [UInt8] {
+	func copyPart(_ plane: Int, mbX: Int, mbY: Int, field: Bool, part: Int) -> [UInt8] {
 		let offsets = partOffsets(plane, mbX: mbX, mbY: mbY, field: field, part: part)
 		var copy: [UInt8] = []
 		current.withPlane(plane) { pixels in copy = offsets.map { pixels[$0] } }
 		return copy
 	}
 
-	private func averagePart(_ plane: Int, mbX: Int, mbY: Int, field: Bool, part: Int, with other: [UInt8]) {
+	func averagePart(_ plane: Int, mbX: Int, mbY: Int, field: Bool, part: Int, with other: [UInt8]) {
 		let offsets = partOffsets(plane, mbX: mbX, mbY: mbY, field: field, part: part)
 		current.withPlane(plane) { pixels in
 			for (n, o) in offsets.enumerated() { pixels[o] = UInt8((Int(pixels[o]) + Int(other[n]) + 1) >> 1) }

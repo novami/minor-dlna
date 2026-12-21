@@ -17,6 +17,11 @@ nonisolated final class VC1Decoder {
 	var scaleFactor = 0
 	var contextForward = VC1Vectors()
 	var contextBackward = VC1Vectors()
+	/// Forward and backward prediction context of the field being decoded.
+	var contextFields = (VC1FieldMotion(), VC1FieldMotion())
+	/// The data of the second field of the picture being decoded.
+	var secondField: VC1Bits?
+	var chromaOpposite: [Bool] = []
 	var current = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
 	var bits = VC1Bits([])
 	var header = VC1PictureHeader()
@@ -96,7 +101,10 @@ nonisolated final class VC1Decoder {
 		if sequence.profile == .advanced {
 			// Matroska and ASF carry the frame without a start code, transport streams and elementary streams with it.
 			if data.count > 3, data[0] == 0, data[1] == 0, data[2] == 1 { return try parseUnits(data) }
-			return try decodePicture(VC1Bits(vc1Unescape(data[...])), simple: false, size: data.count)
+			// The second field of a field pair follows with its own start code.
+			let field = Self.startCodes(data).first { $0.suffix == 0x0C }
+			secondField = field.map { VC1Bits(vc1Unescape(data[($0.offset + 4)...])) }
+			return try decodePicture(VC1Bits(vc1Unescape(data[..<(field?.offset ?? data.count)])), simple: false, size: data.count)
 		}
 		return try decodePicture(VC1Bits(data), simple: true, size: data.count)
 	}
@@ -139,9 +147,14 @@ nonisolated final class VC1Decoder {
 			case 0x0E:
 				try sequence?.entryPoint(&b)
 			case 0x0D:
+				secondField = nil
+				if n + 1 < codes.count && codes[n + 1].suffix == 0x0C {
+					let from = codes[n + 1].offset + 4, to = n + 2 < codes.count ? codes[n + 2].offset : data.count
+					secondField = VC1Bits(vc1Unescape(data[from..<to]))
+				}
 				output += try decodePicture(b, simple: false, size: payload.count)
-			case 0x0B, 0x0C:
-				throw VC1Error.unsupported("slices and fields")
+			case 0x0B:
+				throw VC1Error.unsupported("slices")
 			default:
 				break
 			}

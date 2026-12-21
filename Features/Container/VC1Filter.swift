@@ -155,8 +155,10 @@ nonisolated extension VC1Decoder {
 							if !inner && (horizontal ? by == 0 : bx == 0) { continue }
 							let idx = base + by * columns + bx
 							for half in 0..<2 {
-								let filter = allBlocks ? !inner : edgeNeedsFilter(plane: plane, idx: idx, columns: columns, horizontal: horizontal,
-									inner: inner, half: half)
+								// B fields also filter the edges between coded subblocks (10.10.3).
+								let codedEdges = header.fieldPair && header.kind == .bidirectional
+								let filter = allBlocks && !(inner && codedEdges) ? !inner : edgeNeedsFilter(plane: plane, idx: idx, columns: columns,
+									horizontal: horizontal, inner: inner, half: half)
 								guard filter else { continue }
 								let x = bx * 8 + (horizontal ? half * 4 : (inner ? 4 : 0))
 								let y = by * 8 + (horizontal ? (inner ? 4 : 0) : half * 4)
@@ -193,8 +195,13 @@ nonisolated extension VC1Decoder {
 	}
 
 	private func blockVector(_ plane: Int, _ idx: Int, _ columns: Int) -> Int {
-		if plane == 0 { return Int(current.motionX[idx]) << 16 | (Int(current.motionY[idx]) & 0xFFFF) }
+		// In field pictures vectors that point to different fields differ.
+		if plane == 0 {
+			let other = header.fieldPair && contextFields.0.opposite[idx] ? 1 << 40 : 0
+			return Int(current.motionX[idx]) << 16 | (Int(current.motionY[idx]) & 0xFFFF) | other
+		}
 		let mb = (idx - chromaBase) % chromaCount
-		return Int(chromaMotionX[mb]) << 16 | (Int(chromaMotionY[mb]) & 0xFFFF)
+		let other = header.fieldPair && chromaOpposite[mb] ? 1 << 40 : 0
+		return Int(chromaMotionX[mb]) << 16 | (Int(chromaMotionY[mb]) & 0xFFFF) | other
 	}
 }

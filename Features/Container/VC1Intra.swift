@@ -9,9 +9,9 @@ nonisolated struct VC1BlockPosition {
 
 nonisolated extension VC1Decoder {
 	/// Sets up the frame and the block state for the picture whose header was just read.
-	func prepare(_ seq: VC1Sequence) {
+	func prepare(_ seq: VC1Sequence, rows: Int? = nil) {
 		mbW = seq.mbWidth
-		mbH = seq.mbHeight
+		mbH = rows ?? seq.mbHeight
 		lumaW = mbW * 2
 		chromaBase = lumaW * mbH * 2
 		chromaCount = mbW * mbH

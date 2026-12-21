@@ -16,6 +16,7 @@ nonisolated extension VC1Decoder {
 		} else {
 			try parseAdvancedHeader(seq)
 		}
+		if header.fieldPair { return try decodeFieldPictures(seq, second: secondField) }
 		if header.kind == .skipped {
 			// A skipped picture repeats the reference without motion.
 			guard let reference else { throw VC1Error.corrupt }
@@ -23,6 +24,7 @@ nonisolated extension VC1Decoder {
 			copy.motionX = [Int16](repeating: 0, count: copy.motionX.count)
 			copy.motionY = copy.motionX
 			copy.intra = [Bool](repeating: false, count: copy.intra.count)
+			copy.fields = [nil, nil]
 			copy.rangeMapY = seq.rangeMapY
 			copy.rangeMapUV = seq.rangeMapUV
 			return anchor(copy)
@@ -42,7 +44,7 @@ nonisolated extension VC1Decoder {
 	}
 
 	/// Makes the picture the newest reference. With B pictures the previous anchor is shown now, the new one when the next anchor comes.
-	private func anchor(_ frame: VC1Frame) -> [VC1Frame] {
+	func anchor(_ frame: VC1Frame) -> [VC1Frame] {
 		previousAnchor = remappedReference ?? reference
 		remappedReference = nil
 		reference = frame
@@ -51,7 +53,7 @@ nonisolated extension VC1Decoder {
 		return held.map { [$0.shown()] } ?? []
 	}
 
-	private func parseQuantizer(_ seq: VC1Sequence) {
+	func parseQuantizer(_ seq: VC1Sequence) {
 		header.pqIndex = bits.read(5)
 		header.pquant = seq.quantizer == 0 ? pquantTable[header.pqIndex] : header.pqIndex
 		header.halfQP = header.pqIndex <= 8 && bits.flag()
@@ -63,7 +65,7 @@ nonisolated extension VC1Decoder {
 		}
 	}
 
-	private func parseDeltaQuantizer(_ seq: VC1Sequence) {
+	func parseDeltaQuantizer(_ seq: VC1Sequence) {
 		guard seq.dquant != 0 else { return }
 		if seq.dquant == 2 {
 			header.dquantFrame = true
@@ -86,7 +88,7 @@ nonisolated extension VC1Decoder {
 		}
 	}
 
-	private func parseMotionHeader(_ seq: VC1Sequence) throws {
+	func parseMotionHeader(_ seq: VC1Sequence) throws {
 		guard seq.extendedMV else { return }
 		while header.mvRange < 3 && bits.flag() { header.mvRange += 1 }
 	}
@@ -157,7 +159,10 @@ nonisolated extension VC1Decoder {
 
 	private func parseAdvancedHeader(_ seq: VC1Sequence) throws {
 		if seq.interlace, bits.flag() {
-			if bits.flag() { throw VC1Error.unsupported("interlaced field pictures") }
+			if bits.flag() {
+				header.fieldPair = true
+				return
+			}
 			header.frameInterlace = true
 		}
 		var ptype = 0
@@ -173,7 +178,7 @@ nonisolated extension VC1Decoder {
 		var windows = seq.interlace && !seq.progressiveSegmented ? 2 : 1
 		if seq.pullDown {
 			if seq.interlace && !seq.progressiveSegmented {
-				bits.skip(1)
+				header.topFieldFirst = bits.flag()
 				windows = 2 + bits.read(1)
 			} else {
 				windows = 1 + bits.read(2)
@@ -195,17 +200,7 @@ nonisolated extension VC1Decoder {
 			if header.frameInterlace {
 				if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.fieldTx = plane } else { header.fieldTxRaw = true }
 			}
-			if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.acPred = plane } else { header.acPredRaw = true }
-			if seq.overlap && header.pquant <= 8 {
-				header.overlapMode = bits.code012()
-				if header.overlapMode == 2 {
-					if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.overFlags = plane } else { header.overFlagsRaw = true }
-				}
-			}
-			header.acIndexChroma = bits.code012()
-			header.acIndexLuma = bits.code012()
-			header.dcTable = bits.read(1)
-			parseDeltaQuantizer(seq)
+			try parseIntraFields(seq, columns: columns, rows: rows)
 		} else if header.kind == .bidirectional && header.frameInterlace {
 			try parseMotionHeader(seq)
 			try parseInterlaceFrameBidirectionalFields(seq, columns: columns, rows: rows)
@@ -219,6 +214,21 @@ nonisolated extension VC1Decoder {
 			try parseMotionHeader(seq)
 			try parsePredictedFields(seq, columns: columns, rows: rows)
 		}
+	}
+
+	/// ACPRED to VOPDQUANT of an advanced profile I or BI picture or field.
+	func parseIntraFields(_ seq: VC1Sequence, columns: Int, rows: Int) throws {
+		if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.acPred = plane } else { header.acPredRaw = true }
+		if seq.overlap && header.pquant <= 8 {
+			header.overlapMode = bits.code012()
+			if header.overlapMode == 2 {
+				if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.overFlags = plane } else { header.overFlagsRaw = true }
+			}
+		}
+		header.acIndexChroma = bits.code012()
+		header.acIndexLuma = bits.code012()
+		header.dcTable = bits.read(1)
+		parseDeltaQuantizer(seq)
 	}
 
 	private func parseFraction() {

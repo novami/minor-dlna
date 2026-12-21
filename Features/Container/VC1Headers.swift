@@ -144,8 +144,20 @@ nonisolated struct VC1PictureHeader {
 	var acIndexLuma = 0
 	var dcTable = 0
 	var rangeReductionFrame = false
-	/// FCM: the picture is an interlaced frame (field pictures are not supported yet).
+	/// FCM: the picture is an interlaced frame, or a pair of field pictures.
 	var frameInterlace = false
+	var fieldPair = false
+	// Field pictures.
+	var topFieldFirst = true
+	var secondField = false
+	/// 0 for the top field, 1 for the bottom field.
+	var parity = 0
+	var referenceDistance = 0
+	var twoReferences = false
+	/// REFFIELD of a P field with one reference: the field of the same polarity.
+	var sameReference = false
+	var fieldIntensity: [(scale: Int, shift: Int)?] = [nil, nil]
+	var forwardBlocks: [Bool]?
 	var rounding = 0
 	var overlapMode = 0
 	var multiresIndex = 0

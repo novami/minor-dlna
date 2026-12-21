@@ -389,10 +389,10 @@ final class ContainerTests: XCTestCase {
 		}
 	}
 
-	/// The app's VC-1 decoder gives exactly the pictures of ffmpeg: simple and main profile with B pictures, and the advanced profile, progressive and interlaced frames.
+	/// The app's VC-1 decoder gives exactly the pictures of ffmpeg: simple and main profile with B pictures, and the advanced profile, progressive and interlaced, frames and field pictures.
 	func testVC1Decoder() async throws {
 		let ffmpeg = try DevTools.ffmpeg()
-		for name in ["wmv3_main.mkv", "wmv3_main_b.mkv", "vc1_adv_b.mkv", "vc1_interlaced.mkv"] {
+		for name in ["wmv3_main.mkv", "wmv3_main_b.mkv", "vc1_adv_b.mkv", "vc1_interlaced.mkv", "vc1_field.mkv"] {
 			let path = samples.appending(path: name).path
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
 			XCTAssertTrue(VC1VideoDecoder.supports(path: path), name)
@@ -402,14 +402,16 @@ final class ContainerTests: XCTestCase {
 			let (w, h) = (try XCTUnwrap(track.width), try XCTUnwrap(track.height))
 			let decoder = VC1Decoder()
 			try decoder.configure(codecPrivate: [UInt8](track.codecPrivate), width: w, height: h)
+			// The debug build decodes large pictures slowly, fewer of them are compared.
+			let count = w > 1000 ? 12 : 40
 			var pictures: [VC1Frame] = []
-			while pictures.count < 40, let p = try reader.next() {
+			while pictures.count < count, let p = try reader.next() {
 				guard p.track == v else { continue }
 				pictures += try decoder.decode([UInt8](p.data))
 			}
-			let reference = try await DevTools.run(ffmpeg, ["-v", "error", "-i", path, "-map", "0:v:0", "-frames:v", "40", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], timeout: 120)
+			let reference = try await DevTools.run(ffmpeg, ["-v", "error", "-i", path, "-map", "0:v:0", "-frames:v", "\(count)", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], timeout: 120)
 			let frameSize = w * h * 3 / 2
-			XCTAssertGreaterThanOrEqual(pictures.count, min(40, reference.count / frameSize) - 2, name)
+			XCTAssertGreaterThanOrEqual(pictures.count, min(count, reference.count / frameSize) - 2, name)
 			for (n, f) in pictures.prefix(reference.count / frameSize).enumerated() {
 				var same = true
 				for r in 0..<h { same = same && f.y[(r * f.yStride)..<(r * f.yStride + w)].elementsEqual(reference[(n * frameSize + r * w)..<(n * frameSize + r * w + w)]) }

@@ -127,7 +127,7 @@ nonisolated extension VC1Decoder {
 		}
 		let set = codingSet(index: header.acIndexChroma, intra: false)
 		let isAdvanced = advanced
-		let interlaced = header.frameInterlace
+		let interlaced = header.frameInterlace || header.fieldPair
 		switch type {
 		case 0:
 			try addSubblock(position, set: set, mquant: mquant, scan: interlaced ? VC1Tables.interlace8x8 : VC1Tables.inter8x8, width: 8, height: 8, dx: 0, dy: 0)

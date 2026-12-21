@@ -155,7 +155,7 @@ nonisolated extension VC1Decoder {
 		} else if intraPicture {
 			scan = !acPred ? VC1Tables.intraNormal : (left ? VC1Tables.intraVertical : VC1Tables.intraHorizontal)
 		} else {
-			scan = VC1Tables.inter8x8
+			scan = header.fieldPair ? VC1Tables.interlace8x8 : VC1Tables.inter8x8
 		}
 		if coded {
 			let setIndex = luma ? (intraPicture ? header.acIndexLuma : header.acIndexChroma) : header.acIndexChroma

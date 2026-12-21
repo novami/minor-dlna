@@ -17,6 +17,9 @@ nonisolated final class VC1Frame {
 	var pts: Int64 = 0
 	/// Coded as an interlaced frame: samples above and below the picture repeat the edge line of the same field.
 	var interlaced = false
+	/// Of a field pair anchor: REFDIST and the motion data of the top and bottom field.
+	var referenceDistance = 0
+	var fields: [VC1FieldMotion?] = [nil, nil]
 	/// Range mapping of the entry point (advanced profile), applied when the picture is shown.
 	var rangeMapY: Int?
 	var rangeMapUV: Int?
@@ -56,6 +59,8 @@ nonisolated final class VC1Frame {
 		c.motionY = motionY
 		c.intra = intra
 		c.interlaced = interlaced
+		c.referenceDistance = referenceDistance
+		c.fields = fields
 		c.rangeMapY = rangeMapY
 		c.rangeMapUV = rangeMapUV
 		return c
