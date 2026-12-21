@@ -83,6 +83,17 @@ nonisolated final class VC1Decoder {
 		}
 	}
 
+	/// The sequence and entry point headers of an advanced profile stream with the picture size they give.
+	static func sequenceHeader(in data: [UInt8]) -> (units: [UInt8], width: Int, height: Int)? {
+		let codes = startCodes(data)
+		guard let start = codes.first(where: { $0.suffix == 0x0F }) else { return nil }
+		let end = codes.first { $0.offset > start.offset && $0.suffix != 0x0E }?.offset ?? data.count
+		let units = Array(data[start.offset..<end])
+		let decoder = VC1Decoder()
+		guard (try? decoder.parseUnits(units)) != nil, let sequence = decoder.sequence else { return nil }
+		return (units, sequence.width, sequence.height)
+	}
+
 	/// Whether this stream can be decoded: nil when it can, otherwise the reason.
 	var unsupportedReason: String? {
 		guard let s = sequence else { return "no sequence header" }

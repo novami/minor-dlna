@@ -389,6 +389,20 @@ final class ContainerTests: XCTestCase {
 		}
 	}
 
+	/// A transport stream states no VC-1 picture size, it comes from the sequence header in the stream.
+	func testVC1SequenceHeader() throws {
+		let source = samples.appending(path: "vc1_interlaced.mkv").path
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source), "no samples")
+		let file = try MediaProbe.reader(path: source).file
+		let track = file.tracks[try XCTUnwrap(file.firstVideo)]
+		// The headers as a stream starts with them, followed by a frame.
+		let stream = [UInt8](track.codecPrivate).drop { $0 != 0 } + [0, 0, 1, 0x0D, 0x80]
+		let header = try XCTUnwrap(VC1Decoder.sequenceHeader(in: Array(stream)))
+		XCTAssertEqual(header.width, 1920)
+		XCTAssertEqual(header.height, 1080)
+		XCTAssertFalse(header.units.suffix(5).starts(with: [0, 0, 1, 0x0D]))
+	}
+
 	/// The app's VC-1 decoder gives exactly the pictures of ffmpeg: simple and main profile with B pictures, and the advanced profile, progressive and interlaced, frames and field pictures.
 	func testVC1Decoder() async throws {
 		let ffmpeg = try DevTools.ffmpeg()

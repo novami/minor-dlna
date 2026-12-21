@@ -206,6 +206,7 @@ nonisolated enum MPEGTS {
 			t.kind = .video
 			t.codec = "vc1"
 			t.pixFmt = "yuv420p"
+			if let v = VC1Decoder.sequenceHeader(in: [UInt8](s.payload)) { (t.width, t.height, t.codecPrivate) = (v.width, v.height, v.units) }
 		case 0x03, 0x04:
 			t.kind = .audio
 			let a = ElementaryParams.mpegAudio(s.payload)
