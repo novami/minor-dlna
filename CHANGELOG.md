@@ -9,6 +9,7 @@
 - VC-1 (WMV 9, simple, main and advanced profile) is decoded by the app's own decoder written from SMPTE ST 421, with B pictures, interlaced frames and field pictures, loop filter, overlap smoothing and intensity compensation, so such files are converted for TVs and browsers and get thumbnails. Multiple resolutions, range reduction and slices stay in direct play.
 - Not converted any more (the original is offered for direct play instead): TrueHD and WMA audio, WMV 7/8 and MS MPEG-4, AV1 without hardware decoding, Dolby Vision profile 5.
 - HEVC in MPEG-TS plays in the web player (copied for browsers with HEVC, converted to H.264 for the others).
+- Fixed: the sliders on the web page no longer stick out of their row and line up with their track.
 
 ## 1.2.0
 

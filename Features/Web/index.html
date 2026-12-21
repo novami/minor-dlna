@@ -15,6 +15,8 @@ h1 { font-size: 1.4rem; margin: 0; }
 input, button, select { font: inherit; padding: .45rem .7rem; border-radius: 8px; }
 input, select { border: 1px solid color-mix(in srgb, currentColor 30%, transparent); background: transparent; color: inherit; }
 input[type=search], #pw { width: 100%; box-sizing: border-box; }
+/* The text field box would push a slider past its row and its thumb off the track. */
+input[type=range] { padding: 0; border: 0; margin: 0; }
 button { border: 0; background: #e8641e; color: #fff; cursor: pointer; }
 button.plain { background: color-mix(in srgb, currentColor 10%, transparent); color: inherit; }
 button:disabled { opacity: .4; cursor: default; }
@@ -51,7 +53,7 @@ progress { width: 60px; height: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .ticks { display: inline-flex; flex-direction: column; width: 9rem; }
 .ticks input { width: 100%; margin: 0; }
-.dots { display: flex; justify-content: space-between; padding: 0 7px; }
+.dots { display: flex; justify-content: space-between; padding: 0 9px; }
 .dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .45; }
 footer { text-align: center; font-size: .75rem; margin-top: 2rem; }
 .error { color: #d33; }
