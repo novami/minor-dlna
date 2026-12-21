@@ -173,6 +173,9 @@ nonisolated final class TSMuxer {
 
 	private static func timestamp(_ t: Int64, prefix: UInt8) -> [UInt8] {
 		let v = UInt64(bitPattern: t) & 0x1_FFFF_FFFF
-		return [prefix << 4 | UInt8(v >> 29 & 0x0E) | 1, UInt8(v >> 22 & 0xFF), UInt8(v >> 14 & 0xFE) | 1, UInt8(v >> 7 & 0xFF), UInt8(v << 1 & 0xFE) | 1]
+		let bytes: [UInt64] = [v >> 29 & 0x0E | 1, v >> 22 & 0xFF, v >> 14 & 0xFE | 1, v >> 7 & 0xFF, v << 1 & 0xFE | 1]
+		var out = bytes.map { UInt8($0) }
+		out[0] |= prefix << 4
+		return out
 	}
 }

@@ -123,7 +123,11 @@ nonisolated extension VC1Decoder {
 		case 0: blockQuad[blockId] = 0xF
 		case 1: blockQuad[blockId] = (pattern & 1 == 1 ? 0x3 : 0) | (pattern & 2 == 2 ? 0xC : 0)
 		case 2: blockQuad[blockId] = (pattern & 1 == 1 ? 0x5 : 0) | (pattern & 2 == 2 ? 0xA : 0)
-		default: blockQuad[blockId] = UInt8((pattern >> 3 & 1) | (pattern >> 2 & 1) << 1 | (pattern >> 1 & 1) << 2 | (pattern & 1) << 3)
+		default:
+			// The pattern has the first quadrant in its highest bit, the mask in its lowest.
+			var quad = 0
+			for i in 0..<4 { quad |= (pattern >> (3 - i) & 1) << i }
+			blockQuad[blockId] = UInt8(quad)
 		}
 		let set = codingSet(index: header.acIndexChroma, intra: false)
 		let isAdvanced = advanced

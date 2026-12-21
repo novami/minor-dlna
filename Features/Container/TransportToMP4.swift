@@ -101,7 +101,11 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 		var i = 0
 		while i + 7 < b.count {
 			if b[i] == 0xFF, b[i + 1] & 0xF6 == 0xF0 {
-				let v = (Int(b[i + 2] >> 6) + 1) << 11 | (Int(b[i + 2] >> 2) & 15) << 7 | (Int(b[i + 2] & 1) << 2 | Int(b[i + 3] >> 6)) << 3
+				let third = Int(b[i + 2]), fourth = Int(b[i + 3])
+				let type: Int = (third >> 6) + 1
+				let rate: Int = third >> 2 & 15
+				let channels: Int = (third & 1) << 2 | fourth >> 6
+				let v: Int = type << 11 | rate << 7 | channels << 3
 				return [UInt8(v >> 8), UInt8(v & 0xFF)]
 			}
 			i += 1

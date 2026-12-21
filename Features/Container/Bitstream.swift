@@ -108,8 +108,9 @@ nonisolated enum Bitstream {
 
 		func wrap(_ frame: [UInt8]) -> [UInt8] {
 			let n = frame.count + 7
-			return [0xFF, 0xF1, UInt8(profile << 6 | rate << 2 | channels >> 2), UInt8((channels & 3) << 6 | n >> 11),
-			        UInt8(n >> 3 & 0xFF), UInt8((n & 7) << 5 | 0x1F), 0xFC] + frame
+			let header: [Int] = [0xFF, 0xF1, profile << 6 | rate << 2 | channels >> 2, (channels & 3) << 6 | n >> 11,
+			                     n >> 3 & 0xFF, (n & 7) << 5 | 0x1F, 0xFC]
+			return header.map { UInt8($0) } + frame
 		}
 	}
 }
