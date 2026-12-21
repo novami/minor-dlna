@@ -332,7 +332,7 @@ function mediaStream(m) {
       this.open(st.info, this.abs(), true).catch(() => {});
       return true;
     },
-    close() { stopHLS(); m.pause(); m.removeAttribute('src'); m.load(); st.info = null; }, // load() aborts the download, which stops ffmpeg
+    close() { stopHLS(); m.pause(); m.removeAttribute('src'); m.load(); st.info = null; }, // load() aborts the download, which stops the conversion
   };
 }
 
