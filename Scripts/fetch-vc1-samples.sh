@@ -28,3 +28,5 @@ fetch vc1_adv_b.mkv "$BASE/WVC1/Test_1440x576_WVC1_6Mbps.wmv" 0-8000000
 fetch vc1_interlaced.mkv "$BASE/WVC1/vc1-interlaced-bframes.m2ts" 0-14000000
 # Advanced profile, field pictures (I and P fields).
 fetch vc1_field.mkv "$BASE/WVC1/glitch-ffvc1.avi"
+# Advanced profile with B field pictures.
+fetch vc1_field_b.mkv "$BASE/WVC1/VC1_interlaced_1080i60_with_artifacts_crashes.mkv"

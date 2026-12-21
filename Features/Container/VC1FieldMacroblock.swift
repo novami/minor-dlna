@@ -54,8 +54,9 @@ nonisolated extension VC1Decoder {
 		scaleFactor = bidirectionalScale()
 		let forward = (scaleFactor * later.referenceDistance) >> 8
 		let backward = max(0, later.referenceDistance - forward - 1)
+		// The second field takes Table 113 backwards: the later anchor is scaled as seen from a first field.
 		let scales = (VC1FieldScale.forward(secondField: header.secondField, distance: forward),
-			header.secondField ? VC1FieldScale.forward(secondField: true, distance: backward) : VC1FieldScale.backwardFirst(distance: backward))
+			header.secondField ? VC1FieldScale.forward(secondField: false, distance: backward) : VC1FieldScale.backwardFirst(distance: backward))
 		for mbY in 0..<mbH {
 			for mbX in 0..<mbW {
 				try decodeBidirectionalFieldMacroblock(mbX: mbX, mbY: mbY, scales: scales)
@@ -202,8 +203,8 @@ nonisolated extension VC1Decoder {
 		var difference = Difference()
 		if index == (two ? 125 : 71) {
 			let (kx, ky) = Self.longBits[header.mvRange]
-			difference.dx = bits.read(kx - halfPel)
-			difference.dy = bits.read(ky - halfPel)
+			difference.dx = bits.read(kx)
+			difference.dy = bits.read(ky)
 			if two {
 				difference.other = difference.dy & 1 == 1
 				difference.dy = (difference.dy + (difference.dy & 1)) >> 1
@@ -234,8 +235,10 @@ nonisolated extension VC1Decoder {
 			if abs(p.0 - a.0) + abs(p.1 - a.1) > 32 || abs(p.0 - c.0) + abs(p.1 - c.1) > 32 { p = bits.flag() ? a : c }
 		}
 		let halfPel = header.motion == .halfPel || header.motion == .halfPelBilinear
-		let rx = [256, 512, 2048, 4096][header.mvRange]
-		let ry = [128, 256, 512, 1024][header.mvRange] / (header.twoReferences ? 2 : 1)
+		// Vectors wrap in the units of MVMODE: half sample pictures have twice the range in quarter samples.
+		let wide = halfPel ? 2 : 1
+		let rx = [256, 512, 2048, 4096][header.mvRange] * wide
+		let ry = [128, 256, 512, 1024][header.mvRange] * wide / (header.twoReferences ? 2 : 1)
 		let shift = header.parity == 1 && opposite ? (halfPel ? 2 : 1) : 0
 		let x = ((p.0 + difference.dx + rx) & (2 * rx - 1)) - rx
 		let y = ((p.1 + difference.dy - shift + ry) & (2 * ry - 1)) - ry + shift
