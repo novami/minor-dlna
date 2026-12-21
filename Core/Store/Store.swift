@@ -163,6 +163,8 @@ nonisolated final class Store: Sendable {
 			UPDATE title_match SET search = fold(IFNULL(new.title, '')) WHERE id = new.id;
 		END;
 		""",
+		// Stored overviews have no source: look them up again.
+		"UPDATE title_match SET checked_at = 0 WHERE overview IS NOT NULL",
 	]
 
 	static func migrate(_ db: Database) throws {
