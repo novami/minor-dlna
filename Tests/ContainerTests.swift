@@ -303,6 +303,57 @@ final class ContainerTests: XCTestCase {
 		XCTAssertEqual(rms, 0.0884, accuracy: 0.004)
 	}
 
+	/// The DTS decoder gives the same samples as the reference decoder, for stereo and for 5.1 with an LFE channel.
+	func testDTSDecoder() async throws {
+		let ffmpeg = try DevTools.ffmpeg()
+		for name in ["dts_stereo.mkv", "dts_51_tones.mka", "h264_dts_51.ts"] {
+			let path = samples.appending(path: name).path
+			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
+			XCTAssertTrue(DTSDecoder.decodes(path: path), name)
+			let reader = try MediaProbe.reader(path: path)
+			let a = try XCTUnwrap(reader.file.firstAudio)
+			let decoder = try XCTUnwrap(DTSDecoder(track: reader.file.tracks[a]), name)
+			var pcm: [Float] = []
+			while let p = try reader.next() { if p.track == a { pcm += try decoder.decode(p.data) } }
+			let wav = try await DevTools.run(ffmpeg, ["-v", "error", "-i", path, "-map", "0:a:0", "-c:a", "pcm_f32le", "-f", "wav", "-"])
+			let at = try XCTUnwrap(wav.range(of: Data("data".utf8))).upperBound + 4
+			let count = (wav.count - at) / 4
+			let channels = decoder.channels
+			XCTAssertGreaterThanOrEqual(pcm.count, count, name) // the reference leaves out the padding of the last frame
+			let n = min(pcm.count, count)
+			for ch in 0..<channels {
+				var dot = 0.0, mine = 0.0, theirs = 0.0
+				for i in stride(from: ch, to: n, by: channels) {
+					let b = Double(wav.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: at + i * 4, as: Float.self) }), x = Double(pcm[i])
+					dot += x * b
+					mine += x * x
+					theirs += b * b
+				}
+				if theirs < 1e-9 { XCTAssertLessThan(mine, 1e-6, "\(name) channel \(ch)"); continue }
+				XCTAssertEqual(dot / (mine * theirs).squareRoot(), 1, accuracy: 1e-6, "\(name) channel \(ch)")
+				XCTAssertEqual((mine / theirs).squareRoot(), 1, accuracy: 0.001, "\(name) channel \(ch)")
+			}
+		}
+	}
+
+	/// DTS is converted to AC-3 for a TV that does not decode it: the result plays and has the six channels.
+	func testDTSToAC3() throws {
+		let ffmpeg = try DevTools.ffmpeg()
+		let source = samples.appending(path: "h264_dts_51.ts")
+		try XCTSkipUnless(FileManager.default.fileExists(atPath: source.path), "no samples")
+		let converted = try XCTUnwrap(TranscodedSource(inner: try MediaProbe.reader(path: source.path), target: .ac3))
+		let remux = try TSRemuxer(source: converted)
+		var ts: [UInt8] = []
+		while let chunk = try remux.next() { ts += chunk }
+		let out = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID()).ts")
+		defer { try? FileManager.default.removeItem(at: out) }
+		try Data(ts).write(to: out)
+		XCTAssertEqual(try Self.decodeErrors(ffmpeg, out.path), "")
+		let info = try MediaProbe.probe(path: out.path).probeInfo
+		XCTAssertTrue(info.audioCodec == "ac3" && info.channels == 6)
+		XCTAssertEqual(Double(info.durationMs ?? 0), 20000, accuracy: 150)
+	}
+
 	/// What the FLAC encoder writes ffmpeg decodes to exactly the samples that went in, for mono and 5.1, and the app's decoder agrees.
 	func testFlacRoundTrip() async throws {
 		let ffmpeg = try DevTools.ffmpeg()

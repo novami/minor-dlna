@@ -82,4 +82,7 @@ make h264_srt.mkv -f lavfi -i "$V" -f lavfi -i "$A" -i "$SRT" "${X264[@]}" -c:a 
 
 # A truncated file must be reported as unreadable or played as far as it goes, never crash.
 [ -s "$OUT/broken.mkv" ] || { echo "make broken.mkv"; head -c 700000 "$OUT/h264_aac.mkv" > "$OUT/broken.mkv"; }
+make dts_stereo.mkv -f lavfi -i "sine=frequency=440:duration=$T" -f lavfi -i "sine=frequency=660:duration=$T" -filter_complex "[0][1]amerge=inputs=2[a]" -map "[a]" -c:a dca -strict -2 -b:a 768k
+make dts_51_tones.mka -f lavfi -i "sine=frequency=300:duration=$T" -f lavfi -i "sine=frequency=500:duration=$T" -f lavfi -i "sine=frequency=700:duration=$T" -f lavfi -i "sine=frequency=60:duration=$T" -f lavfi -i "sine=frequency=1100:duration=$T" -f lavfi -i "sine=frequency=1500:duration=$T" -filter_complex "amerge=inputs=6[a]" -map "[a]" -c:a dca -strict -2 -b:a 1411k
+
 echo "samples in $OUT: $(ls "$OUT" | wc -l | tr -d ' ') files"

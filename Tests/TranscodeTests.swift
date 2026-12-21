@@ -8,7 +8,7 @@ final class TranscodeTests: XCTestCase {
 		XCTAssertTrue(lg.name == "lg")
 		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "hevc", "eac3")) == .direct)
 		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "truehd", channels: 8)) == .direct) // the app cannot decode it
-		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "dts")) == .direct)
+		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "dts")) == Plan(video: .copy, audio: .aac))
 		XCTAssertTrue(Plan.decide(Profile.named("lg", dts: true)!, media("mov,mp4", "h264", "dts")) == .direct)
 		XCTAssertTrue(Plan.decide(lg, media("asf", "h264", "ac3")) == .direct) // no reader for ASF packets
 		XCTAssertTrue(Plan.decide(lg, media("matroska,webm", "h264", "aac", pix: "yuv420p10le")).video == .h264)

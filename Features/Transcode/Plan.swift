@@ -45,7 +45,7 @@ nonisolated struct Plan: Sendable, Equatable {
 	private static let tsAudio: Set<String> = ["aac", "ac3", "eac3", "mp3", "mp2", "dts"]
 
 	/// What the app itself can decode: the system codecs for video and audio, and its own decoders for Vorbis and FLAC.
-	private static let decodableAudio: Set<String> = ["aac", "ac3", "eac3", "mp3", "mp2", "mp1", "flac", "alac", "opus", "vorbis"]
+	private static let decodableAudio: Set<String> = ["aac", "ac3", "eac3", "mp3", "mp2", "mp1", "flac", "alac", "opus", "vorbis", "dts"]
 	/// Video that fits MPEG-TS and fragmented MP4 as it is.
 	private static let copyableVideo: Set<String> = ["h264", "hevc", "mpeg2video", "mpeg1video"]
 	private static let copyableAudio: Set<String> = ["aac", "ac3", "eac3", "dts", "mp3", "mp2", "mp1"]
@@ -58,7 +58,8 @@ nonisolated struct Plan: Sendable, Equatable {
 		if plan.isDirect { return plan }
 		guard let first = o.container?.split(separator: ",").first, readableContainers.contains(String(first)) else { return .direct }
 		let vc = o.videoCodec ?? "", ac = o.audioCodec ?? ""
-		let decodes = ac.hasPrefix("pcm_") || decodableAudio.contains(ac)
+		var decodes = ac.hasPrefix("pcm_") || decodableAudio.contains(ac)
+		if ac == "dts", let path = o.path { decodes = DTSDecoder.decodes(path: path) }
 		switch plan.video {
 		case .copy where !copyableVideo.contains(vc): return .direct
 		case .h264 where !DecoderFormats.decodes(vc), .sdr where !DecoderFormats.decodes(vc): return .direct

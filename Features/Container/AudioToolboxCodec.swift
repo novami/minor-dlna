@@ -105,6 +105,7 @@ nonisolated final class AudioToolboxCodec: AudioDecoder {
 	static func anyDecoder(for track: MediaTrack) -> AudioDecoder? {
 		if track.codec == "vorbis" { return try? VorbisDecoder(codecPrivate: track.codecPrivate) }
 		if track.codec == "flac" { return try? FlacDecoder(codecPrivate: track.codecPrivate) }
+		if track.codec == "dts" { return DTSDecoder(track: track) }
 		if track.codec.hasPrefix("pcm_") { return PCMDecoder(track: track) }
 		return decoder(for: track)
 	}
