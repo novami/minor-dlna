@@ -16,7 +16,7 @@ nonisolated extension VC1Decoder {
 	}
 
 	/// The reference with the luma and color difference samples remapped as the picture header asks (8.3.8).
-	private func intensityCompensated(_ ref: VC1Frame) -> VC1Frame {
+	func intensityCompensated(_ ref: VC1Frame) -> VC1Frame {
 		guard let (lumaScale, lumaShift) = header.intensity else { return ref }
 		var scale: Int, shift: Int
 		if lumaScale == 0 {

@@ -48,6 +48,10 @@ nonisolated final class VC1Decoder {
 	var overlapPlane: [[Int16]] = [[], [], []]
 	var intraBlockMap: [Bool] = []
 	var overlapFlags: [Bool] = []
+	/// Per macroblock FIELDTX of an interlaced frame picture.
+	var fieldTxMB: [Bool] = []
+	/// Macroblock type of an interlaced frame P picture: 0 1-MV, 1 2 field MV, 2 4 frame MV, 3 4 field MV, 4 intra, 255 not decoded yet.
+	var mbKind: [UInt8] = []
 	var workspace = [Int32](repeating: 0, count: 64)
 	var quantized = [Int32](repeating: 0, count: 64)
 

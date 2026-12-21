@@ -33,7 +33,7 @@ nonisolated extension VC1Decoder {
 		switch header.kind {
 		case .intra, .biIntra: try decodeIntraPicture(seq)
 		case .bidirectional: try decodeBidirectionalPicture(seq)
-		default: try decodePredictedPicture(seq)
+		default: if header.frameInterlace { try decodeInterlaceFramePicture(seq) } else { try decodePredictedPicture(seq) }
 		}
 		finishPicture(seq)
 		if header.kind == .intra || header.kind == .predicted { return anchor(current) }
@@ -155,7 +155,10 @@ nonisolated extension VC1Decoder {
 	}
 
 	private func parseAdvancedHeader(_ seq: VC1Sequence) throws {
-		if seq.interlace, bits.flag() { throw VC1Error.unsupported("interlace") }
+		if seq.interlace, bits.flag() {
+			if bits.flag() { throw VC1Error.unsupported("interlaced field pictures") }
+			header.frameInterlace = true
+		}
 		var ptype = 0
 		while ptype < 4 && bits.flag() { ptype += 1 }
 		switch ptype {
@@ -185,7 +188,11 @@ nonisolated extension VC1Decoder {
 		if seq.postProcessing { bits.skip(2) }
 		let columns = seq.mbWidth
 		let rows = seq.mbHeight
+		if header.frameInterlace && header.kind == .bidirectional { throw VC1Error.unsupported("interlaced frame B pictures") }
 		if header.kind == .intra || header.kind == .biIntra {
+			if header.frameInterlace {
+				if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.fieldTx = plane } else { header.fieldTxRaw = true }
+			}
 			if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.acPred = plane } else { header.acPredRaw = true }
 			if seq.overlap && header.pquant <= 8 {
 				header.overlapMode = bits.code012()
@@ -200,10 +207,33 @@ nonisolated extension VC1Decoder {
 		} else if header.kind == .bidirectional {
 			try parseMotionHeader(seq)
 			try parseBidirectionalFields(seq, columns: columns, rows: rows)
+		} else if header.frameInterlace {
+			try parseMotionHeader(seq)
+			try parseInterlaceFrameFields(seq, columns: columns, rows: rows)
 		} else {
 			try parseMotionHeader(seq)
 			try parsePredictedFields(seq, columns: columns, rows: rows)
 		}
+	}
+
+	/// The fields of an interlaced frame P picture after the quantizer and MVRANGE (Table 83).
+	private func parseInterlaceFrameFields(_ seq: VC1Sequence, columns: Int, rows: Int) throws {
+		if seq.extendedDMV { throw VC1Error.unsupported("extended differential vectors") }
+		header.fourMVSwitch = bits.flag()
+		if bits.flag() { header.intensity = (bits.read(6), bits.read(6)) }
+		if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.skip = plane } else { header.skipRaw = true }
+		header.mbModeTable = bits.read(2)
+		header.mvTable = bits.read(2)
+		header.cbpTable = bits.read(3)
+		header.twoMVBPTable = bits.read(2)
+		if header.fourMVSwitch { header.fourMVBPTable = bits.read(2) }
+		parseDeltaQuantizer(seq)
+		if seq.vstransform {
+			header.transformFrame = bits.flag()
+			if header.transformFrame { header.transformType = bits.read(2) }
+		}
+		header.acIndexChroma = bits.code012()
+		header.dcTable = bits.read(1)
 	}
 
 	/// The fields of a B picture after the quantizer: MVMODE is one bit, then the direct and skip bitplanes.

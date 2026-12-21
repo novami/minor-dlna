@@ -53,17 +53,20 @@ nonisolated extension VC1Decoder {
 	}
 
 	/// Interpolates a block of the plane from the reference frame into `destination`.
-	func interpolate(_ plane: Int, _ block: VC1Region, from frame: VC1Frame, into destination: UnsafeMutablePointer<UInt8>, stride destinationStride: Int) {
+	func interpolate(_ plane: Int, _ block: VC1Region, from frame: VC1Frame, into destination: UnsafeMutablePointer<UInt8>, stride destinationStride: Int,
+	                 parity: Int? = nil) {
 		guard let seq = sequence else { return }
 		let limitX = (advanced ? (plane == 0 ? seq.width : (seq.width + 1) / 2) : (plane == 0 ? mbW * 16 : mbW * 8)) - 1
-		let limitY = (advanced ? (plane == 0 ? seq.height : (seq.height + 1) / 2) : (plane == 0 ? mbH * 16 : mbH * 8)) - 1
+		var limitY = (advanced ? (plane == 0 ? seq.height : (seq.height + 1) / 2) : (plane == 0 ? mbH * 16 : mbH * 8)) - 1
+		if parity != nil { limitY = (limitY + 1) / 2 - 1 }
 		let bicubic = plane == 0 && header.motion != .halfPelBilinear
 		let rounding = header.rounding
-		let stride = plane == 0 ? frame.yStride : frame.cStride
+		let frameStride = plane == 0 ? frame.yStride : frame.cStride
+		let stride = parity == nil ? frameStride : 2 * frameStride
 		let src = plane == 0 ? frame.y : (plane == 1 ? frame.u : frame.v)
 		src.withUnsafeBufferPointer { s in
 			guard let base = s.baseAddress else { return }
-			interpolator.predict(from: VC1Reference(base: base, stride: stride, limitX: limitX, limitY: limitY), region: block, bicubic: bicubic,
+			interpolator.predict(from: VC1Reference(base: base + (parity ?? 0) * frameStride, stride: stride, limitX: limitX, limitY: limitY), region: block, bicubic: bicubic,
 				rounding: rounding, destination: destination, destinationStride: destinationStride)
 		}
 	}
@@ -123,22 +126,23 @@ nonisolated extension VC1Decoder {
 		}
 		let set = codingSet(index: header.acIndexChroma, intra: false)
 		let isAdvanced = advanced
+		let interlaced = header.frameInterlace
 		switch type {
 		case 0:
-			try addSubblock(position, set: set, mquant: mquant, scan: VC1Tables.inter8x8, width: 8, height: 8, dx: 0, dy: 0)
+			try addSubblock(position, set: set, mquant: mquant, scan: interlaced ? VC1Tables.interlace8x8 : VC1Tables.inter8x8, width: 8, height: 8, dx: 0, dy: 0)
 		case 1:
-			let scan = isAdvanced ? VC1Tables.progressive8x4 : VC1Tables.inter8x4
+			let scan = interlaced ? VC1Tables.interlace8x4 : (isAdvanced ? VC1Tables.progressive8x4 : VC1Tables.inter8x4)
 			for s in 0..<2 where (pattern >> s) & 1 == 1 {
 				try addSubblock(position, set: set, mquant: mquant, scan: scan, width: 8, height: 4, dx: 0, dy: s * 4)
 			}
 		case 2:
-			let scan = isAdvanced ? VC1Tables.progressive4x8 : VC1Tables.inter4x8
+			let scan = interlaced ? VC1Tables.interlace4x8 : (isAdvanced ? VC1Tables.progressive4x8 : VC1Tables.inter4x8)
 			for s in 0..<2 where (pattern >> s) & 1 == 1 {
 				try addSubblock(position, set: set, mquant: mquant, scan: scan, width: 4, height: 8, dx: s * 4, dy: 0)
 			}
 		default:
 			for s in 0..<4 where (pattern >> (3 - s)) & 1 == 1 {
-				try addSubblock(position, set: set, mquant: mquant, scan: VC1Tables.inter4x4, width: 4, height: 4, dx: (s & 1) * 4, dy: (s >> 1) * 4)
+				try addSubblock(position, set: set, mquant: mquant, scan: interlaced ? VC1Tables.interlace4x4 : VC1Tables.inter4x4, width: 4, height: 4, dx: (s & 1) * 4, dy: (s >> 1) * 4)
 			}
 		}
 	}
@@ -160,7 +164,7 @@ nonisolated extension VC1Decoder {
 		func add(_ plane: inout [UInt8]) {
 			for r in 0..<height {
 				for c in 0..<width {
-					let o = (originY + r) * stride + originX + c
+					let o = destinationRow(p, dy + r) * stride + originX + c
 					plane[o] = UInt8(max(0, min(255, Int32(plane[o]) + workspace[r * 8 + c])))
 				}
 			}

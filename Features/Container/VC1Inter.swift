@@ -18,7 +18,7 @@ nonisolated struct VC1MotionData {
 nonisolated extension VC1Decoder {
 	private static let sizeTable = [0, 2, 3, 4, 5, 8]
 	private static let offsetTable = [0, 1, 3, 7, 15, 31]
-	private static let longBits = [(9, 8), (10, 9), (12, 10), (13, 11)]
+	static let longBits = [(9, 8), (10, 9), (12, 10), (13, 11)]
 
 	/// MVDATA or BLKMVDATA: the differential in quarter samples, whether the block is intra and whether coefficients follow.
 	func readMotionData() throws -> VC1MotionData {

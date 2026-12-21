@@ -30,6 +30,8 @@ nonisolated extension VC1Decoder {
 		chromaMotionY = [Int16](repeating: 0, count: chromaCount)
 		firstMode3 = true
 		overlapFlags = [Bool](repeating: true, count: mbW * mbH)
+		fieldTxMB = [Bool](repeating: false, count: mbW * mbH)
+		mbKind = [UInt8](repeating: 255, count: mbW * mbH)
 		let intraPicture = header.kind == .intra || header.kind == .biIntra
 		let onSmoothing = seq.overlap && (header.pquant >= 9 || (seq.profile == .advanced && intraPicture && header.overlapMode != 0))
 		overlapActive = onSmoothing && header.kind != .bidirectional
@@ -102,6 +104,7 @@ nonisolated extension VC1Decoder {
 		for mbY in 0..<mbH {
 			for mbX in 0..<mbW {
 				let index = mbY * mbW + mbX
+				if header.frameInterlace { fieldTxMB[index] = header.fieldTx?[index] ?? bits.flag() }
 				let cbp = try intraCodedBlockPattern(mbX: mbX, mbY: mbY)
 				let acPred = seq.profile == .advanced ? (header.acPred?[index] ?? bits.flag()) : bits.flag()
 				if seq.profile == .advanced && header.overlapMode == 2 { overlapFlags[index] = header.overFlags?[index] ?? bits.flag() }

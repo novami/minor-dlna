@@ -144,6 +144,8 @@ nonisolated struct VC1PictureHeader {
 	var acIndexLuma = 0
 	var dcTable = 0
 	var rangeReductionFrame = false
+	/// FCM: the picture is an interlaced frame (field pictures are not supported yet).
+	var frameInterlace = false
 	var rounding = 0
 	var overlapMode = 0
 	var multiresIndex = 0
@@ -166,6 +168,12 @@ nonisolated struct VC1PictureHeader {
 	var acPredRaw = false
 	var overFlagsRaw = false
 	var directRaw = false
+	var fieldTx: [Bool]?
+	var fourMVSwitch = false
+	var mbModeTable = 0
+	var twoMVBPTable = 0
+	var fourMVBPTable = 0
+	var fieldTxRaw = false
 }
 
 /// The bitplane coding of section 8.7.

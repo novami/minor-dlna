@@ -7,7 +7,9 @@ nonisolated extension VC1Decoder {
 			smoothOverlap(seq)
 			commitIntraBlocks()
 		}
-		if seq.loopFilter { deblock(seq) }
+		if seq.loopFilter {
+			if header.frameInterlace { deblockInterlaceFrame() } else { deblock(seq) }
+		}
 	}
 
 	// MARK: Overlap smoothing (8.5)
@@ -37,7 +39,7 @@ nonisolated extension VC1Decoder {
 						}
 					}
 				}
-				for by in 1..<max(rows, 1) {
+				for by in 1..<max(rows, 1) where !header.frameInterlace {
 					for bx in 0..<columns where edgeAllowed(bx, by - 1, bx, by) {
 						for i in 0..<8 {
 							let o = by * 8 * stride + bx * 8 + i
@@ -69,12 +71,13 @@ nonisolated extension VC1Decoder {
 				for bx in 0..<columns where intraBlockMap[base + by * columns + bx] {
 					for r in 0..<8 {
 						let o = (by * 8 + r) * stride + bx * 8
+						let d = destinationRow(VC1BlockPosition(plane: plane, x: bx, y: by), r) * stride + bx * 8
 						for c in 0..<8 {
 							let v = max(0, min(255, Int(overlapPlane[plane][o + c]) + 128))
 							switch plane {
-							case 0: current.y[o + c] = UInt8(v)
-							case 1: current.u[o + c] = UInt8(v)
-							default: current.v[o + c] = UInt8(v)
+							case 0: current.y[d + c] = UInt8(v)
+							case 1: current.u[d + c] = UInt8(v)
+							default: current.v[d + c] = UInt8(v)
 							}
 						}
 					}
@@ -127,7 +130,7 @@ nonisolated extension VC1Decoder {
 	}
 
 	/// Filters four lines across an edge: `across` is the step through the edge, `along` the step to the next line.
-	private static func filterSegment(_ origin: UnsafeMutablePointer<UInt8>, across: Int, along: Int, pquant: Int) {
+	static func filterSegment(_ origin: UnsafeMutablePointer<UInt8>, across: Int, along: Int, pquant: Int) {
 		guard filterCenter(origin + 2 * along, across, pquant) else { return }
 		filterOther(origin, across, pquant)
 		filterOther(origin + along, across, pquant)

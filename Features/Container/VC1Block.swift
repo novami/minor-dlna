@@ -149,8 +149,8 @@ nonisolated extension VC1Decoder {
 		let intraPicture = header.kind == .intra || header.kind == .biIntra
 		let usePrediction = acPred && (left ? hasLeft : hasTop)
 		let scan: [UInt8]
-		if intraPicture {
-			scan = !acPred ? VC1Tables.intraNormal : (left ? VC1Tables.intraVertical : VC1Tables.intraHorizontal)
+		if intraPicture || header.frameInterlace {
+			scan = !acPred ? (header.frameInterlace ? VC1Tables.interlace8x8 : VC1Tables.intraNormal) : (left ? VC1Tables.intraVertical : VC1Tables.intraHorizontal)
 		} else {
 			scan = VC1Tables.inter8x8
 		}
@@ -215,11 +215,17 @@ nonisolated extension VC1Decoder {
 
 	private func write(_ plane: inout [UInt8], stride: Int, _ p: VC1BlockPosition, _ offset: Int32) {
 		for r in 0..<8 {
-			let row = (p.y * 8 + r) * stride + p.x * 8
+			let row = destinationRow(p, r) * stride + p.x * 8
 			for c in 0..<8 {
 				let v = workspace[r * 8 + c] + offset
 				plane[row + c] = UInt8(max(0, min(255, v)))
 			}
 		}
+	}
+
+	/// The picture row of row `r` of a block: luma blocks of a field transformed macroblock hold one field each.
+	func destinationRow(_ p: VC1BlockPosition, _ r: Int) -> Int {
+		if p.plane == 0 && header.frameInterlace && fieldTxMB[(p.y >> 1) * mbW + (p.x >> 1)] { return (p.y >> 1) * 16 + 2 * r + (p.y & 1) }
+		return p.y * 8 + r
 	}
 }
