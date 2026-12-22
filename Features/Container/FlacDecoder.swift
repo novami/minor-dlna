@@ -59,14 +59,15 @@ nonisolated final class FlacDecoder: AudioDecoder {
 			data[c] = try subframe(&r, blockSize: blockSize, depth: depth + extra)
 		}
 		switch assignment {
-		case 8: for i in 0..<blockSize { data[1][i] = data[0][i] - data[1][i] }
-		case 9: for i in 0..<blockSize { data[0][i] += data[1][i] }
+		// Wrapping operators here and in the predictors: a damaged frame can give numbers of any size.
+		case 8: for i in 0..<blockSize { data[1][i] = data[0][i] &- data[1][i] }
+		case 9: for i in 0..<blockSize { data[0][i] &+= data[1][i] }
 		case 10:
 			for i in 0..<blockSize {
 				let side = data[1][i]
 				let mid = data[0][i] << 1 | (side & 1)
-				data[0][i] = (mid + side) >> 1
-				data[1][i] = (mid - side) >> 1
+				data[0][i] = (mid &+ side) >> 1
+				data[1][i] = (mid &- side) >> 1
 			}
 		default: break
 		}
@@ -109,10 +110,10 @@ nonisolated final class FlacDecoder: AudioDecoder {
 			for i in order..<blockSize {
 				let a = out[i - 1], b = order > 1 ? out[i - 2] : 0, c = order > 2 ? out[i - 3] : 0, d = order > 3 ? out[i - 4] : 0
 				switch order {
-				case 1: out[i] += a
-				case 2: out[i] += 2 * a - b
-				case 3: out[i] += 3 * a - 3 * b + c
-				case 4: out[i] += 4 * a - 6 * b + 4 * c - d
+				case 1: out[i] &+= a
+				case 2: out[i] &+= 2 &* a &- b
+				case 3: out[i] &+= 3 &* a &- 3 &* b &+ c
+				case 4: out[i] &+= 4 &* a &- 6 &* b &+ 4 &* c &- d
 				default: break
 				}
 			}
@@ -128,8 +129,8 @@ nonisolated final class FlacDecoder: AudioDecoder {
 			try residual(&r, &out, order: order, blockSize: blockSize)
 			for i in order..<blockSize {
 				var sum = 0
-				for j in 0..<order { sum += coefficients[j] * out[i - 1 - j] }
-				out[i] += shift >= 0 ? sum >> shift : sum << -shift
+				for j in 0..<order { sum &+= coefficients[j] &* out[i - 1 - j] }
+				out[i] &+= shift >= 0 ? sum >> shift : sum << -shift
 			}
 		default:
 			throw Failure.invalid("subframe type")

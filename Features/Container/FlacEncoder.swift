@@ -8,7 +8,6 @@ nonisolated final class FlacEncoder {
 	private let blockSize = 4096
 	private var pending: [Float] = []
 	private var frameNumber = 0
-	private var minFrame = Int.max, maxFrame = 0
 
 	/// nil for formats FLAC cannot carry.
 	init?(sampleRate: Int, channels: Int, bitsPerSample: Int) {
@@ -66,7 +65,11 @@ nonisolated final class FlacEncoder {
 		}
 		var data = [[Int]](repeating: [Int](repeating: 0, count: n), count: channels)
 		for (c, from) in order.enumerated() {
-			for i in 0..<n { data[c][i] = max(min(Int((interleaved[i * channels + from] * scale).rounded()), limit), -limit - 1) }
+			for i in 0..<n {
+				// Decoders can give infinities and NaN for damaged data, which Int does not take.
+				let v = (interleaved[i * channels + from] * scale).rounded()
+				data[c][i] = v.isNaN ? 0 : Int(max(min(v, Float(limit)), Float(-limit - 1)))
+			}
 		}
 		var assignment = channels - 1
 		var subframes = data.map { (samples: $0, extra: 0) }

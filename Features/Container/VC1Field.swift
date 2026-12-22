@@ -35,7 +35,7 @@ nonisolated extension VC1Decoder {
 	]
 
 	/// `bits` stands after FCM, `second` is the data of the field start code unit.
-	func decodeFieldPictures(_ seq: VC1Sequence, second: VC1Bits?) throws -> [VC1Frame] {
+	func decodeFieldPictures(_ seq: VC1Sequence, second: PictureBits?) throws -> [VC1Frame] {
 		guard let second else { throw VC1Error.corrupt }
 		let types = Self.fieldTypes[bits.read(3)]
 		let isAnchor = types.0 == .intra || types.0 == .predicted
@@ -150,13 +150,7 @@ nonisolated extension VC1Decoder {
 		header.mvTable = bits.read(header.twoReferences ? 3 : 2)
 		header.cbpTable = bits.read(3)
 		if mode == .mixed { header.fourMVBPTable = bits.read(2) }
-		parseDeltaQuantizer(seq)
-		if seq.vstransform {
-			header.transformFrame = bits.flag()
-			if header.transformFrame { header.transformType = bits.read(2) }
-		}
-		header.acIndexChroma = bits.code012()
-		header.dcTable = bits.read(1)
+		parseInterTail(seq)
 	}
 
 	// MARK: Field planes

@@ -43,14 +43,14 @@ nonisolated enum MP4Reader {
 		var stts: [(Int, Int)] = [], ctts: [(Int, Int)] = [], stsc: [(first: Int, per: Int)] = []
 		var sizes: [Int32] = [], chunks: [Int64] = [], sync: [Int]?
 		var timescale = 1
-		var edit: (empty: Int, mediaTime: Int)?
+		var edit: (empty: Int64, mediaTime: Int64)?
 		for box in MP4.children(b, range) {
 			if box.type == "tkhd" {
 				let v = Array(b[box.data])
 				let at = v.first == 1 ? 20 : 12
 				if v.count >= at + 4 { id = Int(Array(v[at..<at + 4]).bigEndian) }
 			} else if box.type == "edts" {
-				for e in MP4.children(b, box.data) where e.type == "elst" { edit = firstEdit(Array(b[e.data]), movieScale) }
+				for e in MP4.children(b, box.data) where e.type == "elst" { edit = firstEdit(Array(b[e.data])) }
 			} else if box.type == "mdia" {
 				for m in MP4.children(b, box.data) {
 					if m.type == "mdhd" {
@@ -77,25 +77,13 @@ nonisolated enum MP4Reader {
 				}
 			}
 		}
-		guard !sizes.isEmpty, !chunks.isEmpty, !stsc.isEmpty else { return nil }
-		// Positions: samples of a chunk follow each other.
+		guard !sizes.isEmpty, let offsets = positions(sizes, chunks: chunks, stsc: stsc) else { return nil }
 		s.size = sizes
-		s.offset.reserveCapacity(sizes.count)
-		var sample = 0
-		for (c, base) in chunks.enumerated() {
-			let per = stsc.last { $0.first <= c + 1 }?.per ?? 0
-			var at = base
-			for _ in 0..<per where sample < sizes.count {
-				s.offset.append(at)
-				at += Int64(sizes[sample])
-				sample += 1
-			}
-		}
-		guard sample == sizes.count else { return nil }
+		s.offset = offsets
 		s.dts.reserveCapacity(sizes.count)
 		var t: Int64 = 0
 		for (count, delta) in stts {
-			for _ in 0..<count where s.dts.count < sizes.count {
+			for _ in 0..<min(count, sizes.count - s.dts.count) {
 				s.dts.append(t)
 				t += Int64(delta)
 			}
@@ -104,28 +92,46 @@ nonisolated enum MP4Reader {
 		s.cto = Array(repeating: 0, count: sizes.count)
 		var k = 0
 		for (count, off) in ctts {
-			for _ in 0..<count where k < sizes.count {
+			for _ in 0..<min(count, sizes.count - k) {
 				s.cto[k] = Int32(truncatingIfNeeded: off)
 				k += 1
 			}
 		}
 		s.sync = sync.map { $0.map { $0 - 1 }.sorted() }
-		if let e = edit { s.shift = Int64(e.mediaTime) - Int64(e.empty) * Int64(timescale) / Int64(movieScale) }
-		_ = timescale
+		if let e = edit { s.shift = e.mediaTime - MediaTime.rescale(e.empty, from: Int64(movieScale), to: Int64(timescale)) }
 		return (id, s)
 	}
 
+	/// Where every sample is in the file: those of a chunk follow each other. nil when the chunks do not hold all of them.
+	private static func positions(_ sizes: [Int32], chunks: [Int64], stsc: [(first: Int, per: Int)]) -> [Int64]? {
+		guard !stsc.isEmpty else { return nil }
+		var out: [Int64] = []
+		out.reserveCapacity(sizes.count)
+		var run = 0 // the entry of stsc for the chunk, they are in the order of the chunks
+		for (c, base) in chunks.enumerated() {
+			while run + 1 < stsc.count, stsc[run + 1].first <= c + 1 { run += 1 }
+			let per = stsc[run].first <= c + 1 ? stsc[run].per : 0
+			var at = base
+			for _ in 0..<min(per, sizes.count - out.count) {
+				let size = sizes[out.count]
+				out.append(at)
+				at += Int64(size)
+			}
+		}
+		return out.count == sizes.count ? out : nil
+	}
+
 	/// First non-empty edit: where in the media the presentation starts, and the empty time before it.
-	private static func firstEdit(_ d: [UInt8], _ movieScale: Int) -> (empty: Int, mediaTime: Int)? {
+	private static func firstEdit(_ d: [UInt8]) -> (empty: Int64, mediaTime: Int64)? {
 		guard d.count >= 8 else { return nil }
 		let wide = d[0] == 1
 		let n = Int(Array(d[4..<8]).bigEndian), step = wide ? 20 : 12
-		var empty = 0
+		var empty: Int64 = 0
 		for i in 0..<min(n, 8) {
 			let at = 8 + i * step
 			guard at + step <= d.count else { break }
-			let dur = wide ? Int(clamping: Array(d[at..<at + 8]).bigEndian) : Int(Array(d[at..<at + 4]).bigEndian)
-			let mt = wide ? Int(Int64(bitPattern: Array(d[at + 8..<at + 16]).bigEndian)) : Int(Int32(truncatingIfNeeded: Array(d[at + 4..<at + 8]).bigEndian))
+			let dur = MediaTime.clamp(Array(d[at..<at + (wide ? 8 : 4)]).bigEndian)
+			let mt = wide ? MediaTime.clamp(Int64(bitPattern: Array(d[at + 8..<at + 16]).bigEndian)) : Int64(Int32(truncatingIfNeeded: Array(d[at + 4..<at + 8]).bigEndian))
 			if mt == -1 { empty += dur } else { return (empty, mt) }
 		}
 		return nil
@@ -162,7 +168,7 @@ nonisolated enum MP4Reader {
 		guard d.count >= 8 else { return [] }
 		let w = wide ? 8 : 4
 		let n = min(Int(Array(d[4..<8]).bigEndian), (d.count - 8) / w)
-		return (0..<n).map { Int64(clamping: Array(d[8 + $0 * w..<8 + ($0 + 1) * w]).bigEndian) }
+		return (0..<n).map { MediaTime.clamp(Array(d[8 + $0 * w..<8 + ($0 + 1) * w]).bigEndian) }
 	}
 
 	private static func numbers(_ d: [UInt8]) -> [Int] {
@@ -172,6 +178,9 @@ nonisolated enum MP4Reader {
 	}
 
 	// MARK: Fragments
+
+	/// Samples of one track in the fragments; more is a damaged file (ten hours have about two million).
+	private static let maxSamples = 1 << 23
 
 	private static func fragments(_ src: ByteSource, _ byID: [Int: Int], _ trex: [Int: (duration: Int, size: Int, flags: Int)], _ out: inout [Samples]) throws {
 		var p: Int64 = 0
@@ -207,14 +216,14 @@ nonisolated enum MP4Reader {
 				var c = Cursor(d, from: 8)
 				let t = trex[id] ?? (0, 0, 0)
 				(defDur, defSize, defFlags) = t
-				if flags & 1 != 0, let v = try? c.be(8) { base = Int64(clamping: v) }
+				if flags & 1 != 0, let v = try? c.be(8) { base = MediaTime.clamp(v) }
 				if flags & 2 != 0 { _ = try? c.skip(4) }
 				if flags & 8 != 0, let v = try? c.u32() { defDur = v }
 				if flags & 0x10 != 0, let v = try? c.u32() { defSize = v }
 				if flags & 0x20 != 0, let v = try? c.u32() { defFlags = v }
 			case "tfdt":
 				guard d.count >= 8 else { return }
-				decodeTime[id] = d[0] == 1 && d.count >= 12 ? Int64(clamping: Array(d[4..<12]).bigEndian) : Int64(Array(d[4..<8]).bigEndian)
+				decodeTime[id] = MediaTime.clamp(Array(d[4..<(d[0] == 1 && d.count >= 12 ? 12 : 8)]).bigEndian)
 			case "trun":
 				guard let ti = byID[id], d.count >= 8 else { return }
 				let tf = Int(Array(d[0..<4]).bigEndian) & 0xFFFFFF
@@ -225,7 +234,9 @@ nonisolated enum MP4Reader {
 				var first = defFlags
 				if tf & 4 != 0, let f = try? c.u32() { first = f }
 				var t = decodeTime[id] ?? out[ti].dts.last.map { $0 + Int64(defDur) } ?? 0
-				for i in 0..<min(n, 1 << 22) {
+				var sync = out[ti].sync ?? []
+				defer { if !sync.isEmpty { out[ti].sync = sync } }
+				for i in 0..<min(n, maxSamples - out[ti].count) {
 					var dur = defDur, size = defSize, f = i == 0 ? first : defFlags, cto = 0
 					if tf & 0x100 != 0 { guard let v = try? c.u32() else { return }; dur = v }
 					if tf & 0x200 != 0 { guard let v = try? c.u32() else { return }; size = v }
@@ -235,12 +246,12 @@ nonisolated enum MP4Reader {
 					out[ti].size.append(Int32(truncatingIfNeeded: size))
 					out[ti].dts.append(t)
 					out[ti].cto.append(Int32(truncatingIfNeeded: cto))
-					if f & 0x10000 == 0 { out[ti].sync = (out[ti].sync ?? []) + [out[ti].offset.count - 1] }
+					if f & 0x10000 == 0 { sync.append(out[ti].count - 1) }
 					at += Int64(size)
 					t += Int64(dur)
 				}
-				decodeTime[id] = t
-				base = at
+				decodeTime[id] = MediaTime.clamp(t)
+				base = MediaTime.clamp(at)
 			default: break
 			}
 		}

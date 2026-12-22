@@ -66,7 +66,6 @@ nonisolated final class SSDPService: BackgroundService {
 			await group.waitForAll()
 		}
 		notify("ssdp:byebye", on: socket)
-		socket.close()
 	}
 
 	/// Joins the multicast group on interfaces that appeared since the last call. Reports whether any did.

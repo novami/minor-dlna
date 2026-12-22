@@ -43,7 +43,7 @@ nonisolated struct VC1Sequence {
 	/// The 32 bit structure that the container carries for the simple and main profile.
 	init(structC bytes: [UInt8], width: Int, height: Int) throws {
 		guard bytes.count >= 4 else { throw VC1Error.corrupt }
-		var b = VC1Bits(bytes)
+		var b = PictureBits(bytes)
 		switch b.read(4) {
 		case 0: profile = .simple
 		case 4: profile = .main
@@ -72,7 +72,7 @@ nonisolated struct VC1Sequence {
 	}
 
 	/// The advanced profile sequence header, `bits` is positioned after the start code.
-	init(advanced bits: inout VC1Bits) throws {
+	init(advanced bits: inout PictureBits) throws {
 		profile = .advanced
 		guard bits.read(2) == 3 else { throw VC1Error.unsupported("profile") }
 		bits.skip(3 + 2 + 3 + 5)
@@ -98,7 +98,7 @@ nonisolated struct VC1Sequence {
 		if bits.overrun { throw VC1Error.corrupt }
 	}
 
-	mutating func entryPoint(_ bits: inout VC1Bits) throws {
+	mutating func entryPoint(_ bits: inout PictureBits) throws {
 		bits.skip(2)
 		panScan = bits.flag()
 		referenceDistance = bits.flag()
@@ -196,7 +196,7 @@ nonisolated enum VC1Bitplane {
 	private static let tiles = VC1VLC(VC1Tables.tile6, symbols: VC1Tables.tile6Symbols.map { Int($0) })
 
 	/// The plane in macroblock order, or nil for raw mode where the bits come with each macroblock.
-	static func decode(_ bits: inout VC1Bits, columns: Int, rows: Int) throws -> [Bool]? {
+	static func decode(_ bits: inout PictureBits, columns: Int, rows: Int) throws -> [Bool]? {
 		let invert = bits.flag()
 		guard let mode = modes.read(&bits) else { throw VC1Error.corrupt }
 		var plane = [Bool](repeating: false, count: columns * rows)
@@ -231,7 +231,7 @@ nonisolated enum VC1Bitplane {
 		return plane
 	}
 
-	private static func normal2(_ bits: inout VC1Bits, _ plane: inout [Bool]) throws {
+	private static func normal2(_ bits: inout PictureBits, _ plane: inout [Bool]) throws {
 		var i = 0
 		if plane.count % 2 == 1 {
 			plane[0] = bits.flag()
@@ -245,7 +245,7 @@ nonisolated enum VC1Bitplane {
 		}
 	}
 
-	private static func normal6(_ bits: inout VC1Bits, _ plane: inout [Bool], columns: Int, rows: Int) throws {
+	private static func normal6(_ bits: inout PictureBits, _ plane: inout [Bool], columns: Int, rows: Int) throws {
 		let vertical = rows % 3 == 0 && columns % 3 != 0
 		let tileW = vertical ? 2 : 3
 		let tileH = vertical ? 3 : 2
@@ -272,13 +272,13 @@ nonisolated enum VC1Bitplane {
 		if y0 > 0 { rowSkip(&bits, &plane, x0: x0, columns: columns, rows: rows, stride: columns, count: y0) }
 	}
 
-	private static func rowSkip(_ bits: inout VC1Bits, _ plane: inout [Bool], x0: Int, columns: Int, rows: Int, stride: Int, count: Int) {
+	private static func rowSkip(_ bits: inout PictureBits, _ plane: inout [Bool], x0: Int, columns: Int, rows: Int, stride: Int, count: Int) {
 		for y in 0..<count where bits.flag() {
 			for x in x0..<columns { plane[y * stride + x] = bits.flag() }
 		}
 	}
 
-	private static func columnSkip(_ bits: inout VC1Bits, _ plane: inout [Bool], x0: Int, columns: Int, rows: Int, stride: Int, count: Int) {
+	private static func columnSkip(_ bits: inout PictureBits, _ plane: inout [Bool], x0: Int, columns: Int, rows: Int, stride: Int, count: Int) {
 		for x in x0..<(x0 + count) where bits.flag() {
 			for y in 0..<rows { plane[y * stride + x] = bits.flag() }
 		}

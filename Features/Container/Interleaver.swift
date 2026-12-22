@@ -64,8 +64,7 @@ nonisolated final class Interleaver {
 		}
 		guard let s = tracks.firstIndex(of: p.track) else { return }
 		let track = source.file.tracks[p.track]
-		let scale = Int64(track.timescale)
-		func ticks(_ t: Int64) -> Int64 { (t * 90_000 + (t < 0 ? -scale / 2 : scale / 2)) / scale }
+		func ticks(_ t: Int64) -> Int64 { MediaTime.rescale(t, from: Int64(track.timescale), to: 90_000) }
 		let pts = ticks(p.pts)
 		if track.kind == .video {
 			if let d = p.dts {

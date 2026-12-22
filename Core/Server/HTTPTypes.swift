@@ -24,8 +24,6 @@ nonisolated struct HTTPStatus: Hashable, Sendable {
 	static let forbidden = HTTPStatus(code: 403, reason: "Forbidden")
 	static let notFound = HTTPStatus(code: 404, reason: "Not Found")
 	static let methodNotAllowed = HTTPStatus(code: 405, reason: "Method Not Allowed")
-	static let requestTimeout = HTTPStatus(code: 408, reason: "Request Timeout")
-	static let lengthRequired = HTTPStatus(code: 411, reason: "Length Required")
 	static let preconditionFailed = HTTPStatus(code: 412, reason: "Precondition Failed")
 	static let payloadTooLarge = HTTPStatus(code: 413, reason: "Content Too Large")
 	static let uriTooLong = HTTPStatus(code: 414, reason: "URI Too Long")
@@ -112,6 +110,9 @@ nonisolated struct HTTPRequest: Sendable {
 
 	/// The Host header: how the client addressed this server.
 	var authority: String? { headers[.host] }
+
+	/// The body read as JSON, nil when it does not fit the type.
+	func json<T: Decodable>(_ type: T.Type) -> T? { try? JSONDecoder().decode(type, from: body) }
 }
 
 /// What a streamed response body writes to.
@@ -163,7 +164,6 @@ nonisolated final class Router: Sendable {
 	}
 
 	func get(_ p: String, _ h: @escaping Handler) { on(.get, p, h) }
-	func head(_ p: String, _ h: @escaping Handler) { on(.head, p, h) }
 	func post(_ p: String, _ h: @escaping Handler) { on(.post, p, h) }
 
 	func handle(_ request: HTTPRequest) async -> HTTPResponse {

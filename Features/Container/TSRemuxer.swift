@@ -42,7 +42,8 @@ nonisolated final class TSRemuxer {
 				guard let converted = a.convert(p.data, keyframe: p.keyframe) else { continue }
 				payload = converted
 			} else if let a = adts, track.codec == "aac" {
-				payload = a.wrap(p.data)
+				guard let wrapped = a.wrap(p.data) else { continue }
+				payload = wrapped
 			}
 			out += muxer.write(stream: item.stream, payload: payload, pts: item.pts, dts: item.dts, keyframe: p.keyframe)
 		}

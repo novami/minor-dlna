@@ -153,8 +153,7 @@ nonisolated struct LibraryCatalog: Sendable {
 
 	private static func slice<T>(_ all: [T], _ start: Int, _ count: Int) -> ([T], Int) {
 		let from = min(start, all.count)
-		let to = count == 0 ? all.count : min(from + count, all.count)
-		return (Array(all[from..<to]), all.count)
+		return (Array(all[from...].prefix(count == 0 ? all.count : count)), all.count)
 	}
 
 	private func categoryID(_ c: MediaCategory) -> String { "C\(c.rawValue)" }
@@ -281,7 +280,7 @@ nonisolated struct LibraryCatalog: Sendable {
 				if c == .shows { return page(try shows(parent: id, filter: "s.id IN (\(list))"), start, count) }
 				return try itemPage(id, .movie, "i.id IN (\(list))", Self.titleOrder, start, count, [])
 			}
-			if c == .photos, v.hasPrefix("py"), let y = Int(v.dropFirst(2)) {
+			if c == .photos, v.hasPrefix("py"), let y = Int(v.dropFirst(2)), Self.years.contains(y) {
 				let (from, to) = (Self.localDate(y, 1), Self.localDate(y + 1, 1))
 				return try groups(id, """
 					SELECT CAST(strftime('%m', taken_at, 'unixepoch', 'localtime') AS INTEGER) m, COUNT(*)
@@ -573,6 +572,9 @@ nonisolated struct LibraryCatalog: Sendable {
 
 	private static let months = ["Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen", "Září", "Říjen", "Listopad", "Prosinec"]
 
+	/// Years an object ID may ask for; the calendar arithmetic does not take any number.
+	private static let years = 0...9999
+
 	static func seasonTitle(_ n: Int) -> String { n == 0 ? "Speciály" : "Série \(n)" }
 
 	/// "2023-05" → "Květen 2023".
@@ -583,7 +585,7 @@ nonisolated struct LibraryCatalog: Sendable {
 
 	static func parseYM(_ ym: Substring) -> (Int, Int)? {
 		let p = ym.split(separator: "-")
-		guard p.count == 2, let y = Int(p[0]), let m = Int(p[1]), (1...12).contains(m) else { return nil }
+		guard p.count == 2, let y = Int(p[0]), let m = Int(p[1]), years.contains(y), (1...12).contains(m) else { return nil }
 		return (y, m)
 	}
 

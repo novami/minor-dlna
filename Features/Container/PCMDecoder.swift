@@ -15,23 +15,25 @@ nonisolated final class PCMDecoder: AudioDecoder {
 	}
 
 	func decode(_ packet: [UInt8]) throws -> [Float] {
-		let width = codec == "pcm_u8" ? 1 : codec.contains("16") ? 2 : codec.contains("24") ? 3 : codec.contains("64") ? 8 : 4
-		let n = packet.count / width
-		var out = [Float](repeating: 0, count: n)
-		let big = codec.hasSuffix("be")
-		for i in 0..<n {
-			var v: UInt64 = 0
-			for j in 0..<width { v |= UInt64(packet[i * width + (big ? width - 1 - j : j)]) << UInt64(8 * j) }
-			switch codec {
-			case "pcm_u8": out[i] = (Float(v) - 128) / 128
-			case "pcm_f32le", "pcm_f32be": out[i] = Float(bitPattern: UInt32(truncatingIfNeeded: v))
-			case "pcm_f64le": out[i] = Float(Double(bitPattern: v))
-			default:
-				let bits = width * 8
-				let signed = Int64(bitPattern: v << UInt64(64 - bits)) >> Int64(64 - bits)
-				out[i] = Float(signed) / Float(1 << (bits - 1))
+		let width = Self.bytesPerSample(codec), big = codec.hasSuffix("be")
+		func samples(_ value: (UInt64) -> Float) -> [Float] {
+			(0..<packet.count / width).map { i in
+				var v: UInt64 = 0
+				for j in 0..<width { v |= UInt64(packet[i * width + (big ? width - 1 - j : j)]) << UInt64(8 * j) }
+				return value(v)
 			}
 		}
-		return out
+		switch codec {
+		case "pcm_u8": return samples { (Float($0) - 128) / 128 }
+		case "pcm_f32le", "pcm_f32be": return samples { Float(bitPattern: UInt32(truncatingIfNeeded: $0)) }
+		case "pcm_f64le": return samples { Float(Double(bitPattern: $0)) }
+		default:
+			let unused = UInt64(64 - width * 8), scale = Float(1 << (width * 8 - 1))
+			return samples { Float(Int64(bitPattern: $0 << unused) >> Int64(unused)) / scale }
+		}
+	}
+
+	static func bytesPerSample(_ codec: String) -> Int {
+		codec == "pcm_u8" ? 1 : codec.contains("16") ? 2 : codec.contains("24") ? 3 : codec.contains("64") ? 8 : 4
 	}
 }

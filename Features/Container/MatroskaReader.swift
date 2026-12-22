@@ -12,8 +12,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 	private var queue: [Packet] = []
 	private var ready: [Packet] = []
 	private var readyHead = 0
-	private var cache: [UInt8] = []
-	private var cacheStart: Int64 = 0
+	private var window: ReadWindow
 	/// After a seek, packets are held back until the first video keyframe shows where playback starts.
 	private var waitingForKey = false
 	private var held: [Packet] = []
@@ -22,6 +21,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 
 	init(path: String) throws {
 		src = try ByteSource(path: path)
+		window = ReadWindow(src, size: 4 << 20)
 		let opened = try Matroska.open(src)
 		file = opened.file
 		layout = opened.layout
@@ -32,16 +32,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 
 	// MARK: Reading
 
-	private func bytes(_ offset: Int64, _ count: Int) throws -> [UInt8] {
-		if offset >= cacheStart, offset + Int64(count) <= cacheStart + Int64(cache.count) {
-			let s = Int(offset - cacheStart)
-			return Array(cache[s..<s + count])
-		}
-		cache = try src.read(offset, max(count, 4 << 20))
-		cacheStart = offset
-		guard cache.count >= count else { throw ContainerError.truncated }
-		return Array(cache[0..<count])
-	}
+	private func bytes(_ offset: Int64, _ count: Int) throws -> [UInt8] { try window.readExactly(offset, count) }
 
 	private func header(_ offset: Int64) throws -> EBML.Header? {
 		let b = try bytes(offset, Int(min(12, max(layout.segmentEnd - offset, 0))))
@@ -69,7 +60,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 				pos = body
 			case 0xE7: // Timecode
 				guard let size = h.size, size <= 8 else { return nil }
-				clusterTime = Int64(clamping: EBML.uint(ArraySlice(try bytes(body, Int(size)))))
+				clusterTime = MediaTime.clamp(EBML.uint(ArraySlice(try bytes(body, Int(size)))))
 				pos = body + size
 			case 0xA3: // SimpleBlock
 				guard let size = h.size, body + size <= layout.segmentEnd, size < Int64(ByteSource.maxRead) else { return nil }
@@ -114,9 +105,8 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 		let track = file.tracks[ti]
 		let rel = Int64(Int16(bitPattern: UInt16(head[n]) << 8 | UInt16(head[n + 1])))
 		let frame = try bytes(body + Int64(n + 3), size - n - 3)
-		let nominal = track.defaultDuration.map { $0 * Int64(track.timescale) / 1_000_000_000 } ?? 0
 		queue.append(Packet(track: ti, data: track.strippedHeader.isEmpty ? frame : track.strippedHeader + frame, pts: clusterTime + rel,
-		                    duration: nominal, keyframe: head[n + 2] & 0x80 != 0))
+		                    duration: track.frameTicks, keyframe: head[n + 2] & 0x80 != 0))
 	}
 
 	private func group(_ b: [UInt8]) throws {
@@ -126,7 +116,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 		for c in EBML.children(b) {
 			switch c.id {
 			case 0xA1: data = Array(b[c.data])
-			case 0x9B: duration = Int64(clamping: EBML.uint(b[c.data]))
+			case 0x9B: duration = MediaTime.clamp(EBML.uint(b[c.data]))
 			case 0xFB: reference = true
 			default: break
 			}
@@ -145,12 +135,11 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 		guard let ti = index[number] else { return }
 		let track = file.tracks[ti]
 		let key = keyframeFlag ? flags & 0x80 != 0 : !reference
-		let nominal = track.defaultDuration.map { $0 * Int64(track.timescale) / 1_000_000_000 } ?? 0
 		let frames = try laced(b, from: n + 3, lacing: Int(flags >> 1) & 3)
 		let time = clusterTime + rel
+		let each = duration.map { $0 / Int64(frames.count) } ?? track.frameTicks
 		for (i, f) in frames.enumerated() {
-			let each = duration.map { $0 / Int64(frames.count) } ?? nominal
-			queue.append(Packet(track: ti, data: track.strippedHeader.isEmpty ? f : track.strippedHeader + f, pts: time + Int64(i) * each, duration: each, keyframe: key))
+			queue.append(Packet(track: ti, data: track.strippedHeader.isEmpty ? f : track.strippedHeader + f, pts: time + MediaTime.steps(Int64(i), each), duration: each, keyframe: key))
 		}
 	}
 
@@ -174,6 +163,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 			var first = true
 			var last = 0
 			for _ in 0..<count - 1 {
+				guard !c.atEnd else { throw ContainerError.truncated }
 				let len = b[c.pos].leadingZeroBitCount + 1
 				let raw = try c.take(len)
 				let v = Int(try EBML.uintBytes(raw))
@@ -214,8 +204,8 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 					if c.id == 0xB7 {
 						let tp = Array(body[c.data])
 						for x in EBML.children(tp) {
-							if x.id == 0xF7, Int(EBML.uint(tp[x.data])) == videoNumber { wanted = true }
-							if x.id == 0xF1, cluster == nil { cluster = Int64(clamping: EBML.uint(tp[x.data])) }
+							if x.id == 0xF7, Int(clamping: EBML.uint(tp[x.data])) == videoNumber { wanted = true }
+							if x.id == 0xF1, cluster == nil { cluster = MediaTime.clamp(EBML.uint(tp[x.data])) }
 						}
 					}
 				}
@@ -234,7 +224,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 		}
 		let video = file.firstVideo
 		let scale = Double(file.tracks[video ?? 0].timescale)
-		let target = Int64(seconds * scale)
+		let target = MediaTime.ticks(seconds, scale)
 		let cues = try loadCues()
 		var from = layout.firstCluster ?? pos
 		if let c = cues.last(where: { $0.time <= target }) {
@@ -270,7 +260,7 @@ nonisolated final class MatroskaReader: PacketSource, @unchecked Sendable {
 			guard let h = try header(p), let size = h.size else { break }
 			if h.id == 0x1F43B675 {
 				let t = try bytes(p + Int64(h.length), 12)
-				if let e = EBML.header(t), e.id == 0xE7, let s = e.size, s <= 8 {
+				if let e = EBML.header(t), e.id == 0xE7, let s = e.size, e.length + Int(s) <= t.count {
 					let time = Int64(clamping: EBML.uint(ArraySlice(t[e.length..<e.length + Int(s)])))
 					if time > target { break }
 					best = p

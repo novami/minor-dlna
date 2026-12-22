@@ -417,13 +417,13 @@ nonisolated final class VorbisDecoder: AudioDecoder {
 	// MARK: Residue
 
 	private func decodeResidue(_ r: Residue, _ b: inout VorbisBits, vectors count: Int, skip: [Bool], half: Int) -> [[Float]] {
-		var out = [[Float]](repeating: [Float](repeating: 0, count: half), count: count)
+		let silence = [[Float]](repeating: [Float](repeating: 0, count: half), count: count)
 		let size = r.type == 2 ? half * count : half
 		let begin = min(r.begin, size), end = min(r.end, size)
 		let toRead = end - begin
-		guard toRead > 0, count > 0 else { return out }
+		guard toRead > 0, count > 0 else { return silence }
 		// Residue 2 decodes one long vector for all channels.
-		if r.type == 2, skip.allSatisfy({ $0 }) { return out }
+		if r.type == 2, skip.allSatisfy({ $0 }) { return silence }
 		let vectorCount = r.type == 2 ? 1 : count
 		var work = [[Float]](repeating: [Float](repeating: 0, count: size), count: vectorCount)
 		let classBook = books[r.classbook]

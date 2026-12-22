@@ -63,6 +63,41 @@ final class DLNATests: XCTestCase {
 		XCTAssertEqual(unknown.status, .notFound)
 	}
 
+	/// Numbers no real TV sends are refused or bounded: overflowing arithmetic would end the whole app.
+	func testHostileNumbers() async throws {
+		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
+		try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+		defer { try? FileManager.default.removeItem(at: dir) }
+		for name in ["a.jpg", "b.mp3", "c.mp4"] { try Data([1]).write(to: dir.appending(path: name)) }
+		let lib = Library(name: "Test", paths: [FolderWatcher.realPath(dir.path)])
+		let store = try Store(url: dir.appending(path: "index.sqlite"))
+		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
+		LibraryScanner(store: store, libraries: libs) { _ in }.scanAll(force: true)
+		let router = Routes(config: ServerConfig(settings: Settings(name: "Test"), version: "test", iconURL: nil), store: store, libraries: libs).router()
+
+		let all = soapBrowse("0").replacingOccurrences(of: "<StartingIndex>0<", with: "<StartingIndex>1<")
+			.replacingOccurrences(of: "<RequestedCount>10<", with: "<RequestedCount>\(Int.max)<")
+		let root = await call(router, .post, "/cds/control", headers: browseAction, body: all)
+		XCTAssertTrue(root.text.contains("<TotalMatches>3</TotalMatches>"))
+		for id in ["Cphotos/py\(Int.max)", "Cphotos/pm\(Int.max)-12", "S\(Int.max)/\(Int.max)", "D\(Int.max)/videos"] {
+			let r = await call(router, .post, "/cds/control", headers: browseAction, body: soapBrowse(id))
+			XCTAssertTrue(r.text.contains("Fault") || r.text.contains("<TotalMatches>0</TotalMatches>"), id)
+		}
+		let bookmark = """
+			<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:X_SetBookmark xmlns:u="\(Descriptions.cdsType)">\
+			<ObjectID>I1</ObjectID><PosSecond>\(Int.max)</PosSecond></u:X_SetBookmark></s:Body></s:Envelope>
+			"""
+		let saved = await call(router, .post, "/cds/control", body: bookmark)
+		XCTAssertTrue(saved.text.contains("<errorCode>402</errorCode>"))
+		let start = await call(router, .post, "/api/play/start", headers: [WebRoutes.csrfHeader: "1"], body: #"{"id":"I1","t":1e300,"hls":true}"#)
+		XCTAssertNotEqual(start.status, .ok)
+
+		XCTAssertNil(UPnPClient.parseTime("\(Int.max):00:00"))
+		XCTAssertEqual(UPnPClient.parseTime("0:00:01.1e300"), 1000)
+		XCTAssertNil(Transcoder.parseNPT("npt=1e300-"))
+		XCTAssertTrue(Subtitles.vtt(Data("1\ninf:00:00,0 --> 1e300:00:00,0\nx\n".utf8), shift: 0).hasPrefix("WEBVTT"))
+	}
+
 	func testWebAccess() async throws {
 		let dir = FileManager.default.temporaryDirectory.appending(path: "minordlna-\(UUID())")
 		defer { try? FileManager.default.removeItem(at: dir) }
@@ -73,6 +108,7 @@ final class DLNATests: XCTestCase {
 		XCTAssertEqual(state.status, .ok)
 		let page = await call(router, .get, "/")
 		XCTAssertTrue(page.text.hasPrefix("<!doctype html>") && page.text.contains("</html>"))
+		XCTAssertTrue(page.headers["Content-Security-Policy"]?.contains("frame-ancestors 'none'") == true)
 		let logout = await call(router, .post, "/api/logout") // no CSRF header
 		XCTAssertEqual(logout.status, .forbidden)
 		let remote = await call(router, .get, "/api/state", ip: "192.168.1.5", host: "192.168.1.2:8200") // remote access is off

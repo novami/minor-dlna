@@ -63,7 +63,7 @@ nonisolated enum UPnPClient {
 	static func describe(_ location: String) async throws -> Renderer {
 		guard let url = URL(string: location), isDevice(url) else { throw TVError("Neplatná adresa televize.") }
 		let (data, res) = try await fetch(URLRequest(url: url, timeoutInterval: 5))
-		guard (res as? HTTPURLResponse)?.statusCode == 200, data.count <= maxReply else { throw TVError("Televize nevrátila popis zařízení.") }
+		guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw TVError("Televize nevrátila popis zařízení.") }
 		guard let r = parseDescription(data, location: url) else { throw TVError("Zařízení není přehrávač s AVTransport.") }
 		return r
 	}
@@ -130,11 +130,11 @@ nonisolated enum UPnPClient {
 		guard let hms = parts.first?.split(separator: ":", omittingEmptySubsequences: false), hms.count == 3 else { return nil }
 		var ms = 0
 		for p in hms {
-			guard let n = Int(p), n >= 0 else { return nil }
+			guard let n = Int(p), (0...100_000).contains(n) else { return nil }
 			ms = ms * 60 + n
 		}
 		ms *= 1000
-		if parts.count == 2, let f = Double("0." + parts[1]) { ms += Int(f * 1000) }
+		if parts.count == 2, let f = Double("0." + parts[1]), f < 1 { ms += Int(f * 1000) }
 		return ms
 	}
 

@@ -5,17 +5,17 @@ nonisolated final class AudioFileReader: PacketSource, @unchecked Sendable {
 	enum Kind { case mp3, adts, flac, wav }
 
 	let file: MediaFile
-	private let src: ByteSource
 	private let kind: Kind
 	private var pos: Int64
 	private let start: Int64
 	private var end: Int64
-	private var index: Int64 = 0
-	private var cache: [UInt8] = []
-	private var cacheStart: Int64 = 0
+	/// Time of the next frame in samples.
+	private var position: Int64 = 0
+	private var window: ReadWindow
 
 	init(path: String, kind: Kind, file: MediaFile) throws {
-		src = try ByteSource(path: path)
+		let src = try ByteSource(path: path)
+		window = ReadWindow(src, size: 1 << 19)
 		self.kind = kind
 		var f = file
 		let rate = max(f.tracks.first?.sampleRate ?? 44_100, 1)
@@ -41,7 +41,6 @@ nonisolated final class AudioFileReader: PacketSource, @unchecked Sendable {
 		}
 		start = first
 		pos = first
-		if kind == .wav { f.tracks[0].codecPrivate = [] }
 	}
 
 	private static func dataChunk(_ src: ByteSource) throws -> (Int64, Int64) {
@@ -55,63 +54,47 @@ nonisolated final class AudioFileReader: PacketSource, @unchecked Sendable {
 		throw ContainerError.invalid("no data chunk")
 	}
 
-	private func bytes(_ offset: Int64, _ count: Int) throws -> [UInt8] {
-		if offset >= cacheStart, offset + Int64(count) <= cacheStart + Int64(cache.count) {
-			let s = Int(offset - cacheStart)
-			return Array(cache[s..<s + count])
-		}
-		cache = try src.read(offset, max(count, 1 << 19))
-		cacheStart = offset
-		return Array(cache.prefix(count))
-	}
-
 	func next() throws -> Packet? {
-		let track = file.tracks[0]
-		let rate = Int64(track.timescale)
 		switch kind {
 		case .wav:
-			let width = Int64(max((track.channels ?? 1) * bytesPerSample(track.codec), 1))
 			let n = min(4096 * width, end - pos) / width * width
 			guard n > 0 else { return nil }
-			let data = try bytes(pos, Int(n))
+			let data = try window.read(pos, Int(n))
 			let at = (pos - start) / width
 			pos += n
 			return Packet(track: 0, data: data, pts: at, dts: at, duration: n / width, keyframe: true)
 		case .mp3, .adts:
 			while pos + 7 < end {
-				let h = try bytes(pos, 7)
-				var length = 0, frames: Int64 = 1152
+				let h = try window.readExactly(pos, 7)
+				var length = 0, skipped = 0, samples: Int64 = 1024
 				if kind == .mp3 {
-					if h[0] == 0xFF, h[1] & 0xE0 == 0xE0 { length = ElementaryParams.mpegFrameLength(Array(h[0..<4])) }
-					frames = h[1] >> 3 & 3 == 3 ? 1152 : 576
-					if h[1] >> 1 & 3 == 3 { frames = 384 }
-				} else if h[0] == 0xFF, h[1] & 0xF6 == 0xF0 {
-					length = Int(h[3] & 3) << 11 | Int(h[4]) << 3 | Int(h[5] >> 5)
-					frames = 1024
+					if let f = MPEGAudioHeader(h, at: 0) { (length, samples) = (f.length, Int64(f.samples)) }
+				} else if let f = ADTSHeader(h, at: 0) {
+					// The decoder takes raw frames.
+					(length, skipped) = (f.length, f.headerLength)
 				}
-				guard length > 7, pos + Int64(length) <= end else {
+				guard length > max(skipped, 7), pos + Int64(length) <= end else {
 					pos += 1
 					continue
 				}
-				let data = try bytes(pos, length)
+				let data = try window.readExactly(pos, length)
 				pos += Int64(length)
-				// ADTS keeps its headers: the decoder takes raw frames.
-				let at = index * frames
-				index += 1
-				return Packet(track: 0, data: kind == .adts ? Array(data.dropFirst(h[1] & 1 == 0 ? 9 : 7)) : data, pts: at, dts: at, duration: frames, keyframe: true)
+				defer { position += samples }
+				return Packet(track: 0, data: skipped > 0 ? Array(data.dropFirst(skipped)) : data, pts: position, dts: position, duration: samples, keyframe: true)
 			}
 			return nil
 		case .flac:
-			return try nextFlac(rate)
+			return try nextFlac()
 		}
 	}
 
-	private func bytesPerSample(_ codec: String) -> Int { codec.contains("16") ? 2 : codec.contains("24") ? 3 : codec.contains("64") ? 8 : codec == "pcm_u8" ? 1 : 4 }
+	/// Bytes of one sample of all channels in a WAV file.
+	private var width: Int64 { Int64((file.tracks[0].channels ?? 1) * PCMDecoder.bytesPerSample(file.tracks[0].codec)) }
 
 	/// A frame ends where the next valid frame header starts and the checksum of the frame is right.
-	private func nextFlac(_ rate: Int64) throws -> Packet? {
+	private func nextFlac() throws -> Packet? {
 		while pos + 16 < end {
-			let head = try bytes(pos, 16)
+			let head = try window.readExactly(pos, 16)
 			guard head[0] == 0xFF, head[1] & 0xFE == 0xF8, headerOK(head) else {
 				pos += 1
 				continue
@@ -120,35 +103,31 @@ nonisolated final class AudioFileReader: PacketSource, @unchecked Sendable {
 			while true {
 				let limit = min(Int(end - candidate), 1 << 18)
 				guard limit > 4 else { break }
-				let chunk = try bytes(candidate, limit)
-				var found: Int?
+				let chunk = try window.readExactly(candidate, limit)
 				for i in 0..<limit - 3 where chunk[i] == 0xFF && chunk[i + 1] & 0xFE == 0xF8 {
-					let h = try bytes(candidate + Int64(i), min(16, Int(end - candidate) - i))
-					if h.count >= 6, headerOK(h) {
-						let len = Int(candidate + Int64(i) - pos)
-						let frame = try bytes(pos, len)
-						if FlacEncoder.crc16(frame) == 0 { found = len; break }
-					}
-				}
-				if let len = found {
-					let data = try bytes(pos, len)
-					pos += Int64(len)
-					let blockSize = flacBlockSize(data)
-					let at = index
-					index += Int64(blockSize)
-					return Packet(track: 0, data: data, pts: at, dts: at, duration: Int64(blockSize), keyframe: true)
+					let h = try window.read(candidate + Int64(i), min(16, Int(end - candidate) - i))
+					guard h.count >= 6, headerOK(h) else { continue }
+					let frame = try window.readExactly(pos, Int(candidate + Int64(i) - pos))
+					if FlacEncoder.crc16(frame) == 0 { return flacPacket(frame) }
 				}
 				candidate += Int64(limit - 3)
-				if candidate >= end { break }
+				if candidate - pos > Self.maxFlacFrame { break }
 			}
-			// The last frame runs to the end of the file.
-			let data = try bytes(pos, Int(end - pos))
-			pos = end
-			let blockSize = flacBlockSize(data)
-			defer { index += Int64(blockSize) }
-			return Packet(track: 0, data: data, pts: index, dts: index, duration: Int64(blockSize), keyframe: true)
+			// The last frame runs to the end of the file; without an end near the header was a false one.
+			if end - pos <= Self.maxFlacFrame { return flacPacket(try window.readExactly(pos, Int(end - pos))) }
+			pos += 1
 		}
 		return nil
+	}
+
+	/// 65535 samples of 8 channels with 32 bits, and some.
+	private static let maxFlacFrame: Int64 = 3 << 20
+
+	private func flacPacket(_ frame: [UInt8]) -> Packet {
+		pos += Int64(frame.count)
+		let samples = Int64(flacBlockSize(frame))
+		defer { position += samples }
+		return Packet(track: 0, data: frame, pts: position, dts: position, duration: samples, keyframe: true)
 	}
 
 	private func headerOK(_ h: [UInt8]) -> Bool {
@@ -184,20 +163,18 @@ nonisolated final class AudioFileReader: PacketSource, @unchecked Sendable {
 	}
 
 	func seek(to seconds: Double) throws -> Double {
-		index = 0
+		position = 0
 		pos = start
 		guard seconds > 0 else { return 0 }
 		let total = file.durationMs.map { Double($0) / 1000 } ?? 0
 		let rate = Double(file.tracks[0].timescale)
 		switch kind {
 		case .wav:
-			let width = Int64(max((file.tracks[0].channels ?? 1) * bytesPerSample(file.tracks[0].codec), 1))
-			pos = start + Int64(seconds * rate) * width
-			index = Int64(seconds * rate)
+			pos = start + min(MediaTime.ticks(seconds, rate), (end - start) / width) * width
 		default:
 			guard total > 0 else { return 0 }
 			pos = start + Int64(Double(end - start) * min(seconds / total, 1))
-			index = Int64(seconds * rate)
+			position = MediaTime.ticks(seconds, rate)
 		}
 		return seconds
 	}

@@ -20,31 +20,16 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 		await withCheckedContinuation { cont in
 			DispatchQueue.global(qos: .userInitiated).async {
 				do {
-					var reader = try MediaProbe.reader(path: path)
-					let actual = start > 0 ? try reader.seek(to: start) : 0
-					if kind == .flac {
-						cont.resume(returning: NativeRemux(start: actual, produce: try Self.flacStream(reader)))
-						return
-					}
-					if video == .h264 || video == .sdr {
-						guard let converted = VideoConvertedSource(inner: reader, sdr: video == .sdr) else { throw ContainerError.unsupported }
-						reader = converted
-					} else if video != .copy, video != nil {
-						throw ContainerError.unsupported
-					}
-					if audio == .aac || audio == .ac3 {
-						guard let converted = TranscodedSource(inner: reader, target: audio == .aac ? .aac : .ac3) else { throw ContainerError.unsupported }
-						reader = converted
-					} else if audio != .copy, audio != nil {
-						throw ContainerError.unsupported
-					}
 					switch kind {
+					case .flac:
+						let (reader, actual) = try Self.source(path: path, start: start)
+						cont.resume(returning: NativeRemux(start: actual, produce: try Self.flacStream(reader)))
 					case .transportStream:
+						let (reader, actual) = try Self.source(path: path, start: start, video: video, audio: audio)
 						let remux = try TSRemuxer(source: reader)
 						cont.resume(returning: NativeRemux(start: actual) { try remux.next() })
-					case .flac:
-						break // returned above
 					case .fragmentedMP4:
+						let (reader, actual) = try Self.source(path: path, start: start, video: video, audio: audio)
 						let remux = try FMP4Remuxer(source: reader, minDuration: 0)
 						var sentInit = false
 						cont.resume(returning: NativeRemux(start: actual) {
@@ -61,6 +46,27 @@ nonisolated final class NativeRemux: @unchecked Sendable {
 				}
 			}
 		}
+	}
+
+	/// The packets of a file from the keyframe at or before the time, converted on the way where the plan says so,
+	/// and where they start.
+	static func source(path: String, start: Double, video: Plan.Video? = .copy, audio: Plan.Audio? = .copy) throws -> (PacketSource, Double) {
+		var reader = try MediaProbe.reader(path: path)
+		let actual = start > 0 ? try reader.seek(to: start) : 0
+		switch video {
+		case .copy, nil: break
+		case .h264, .sdr:
+			guard let converted = VideoConvertedSource(inner: reader, sdr: video == .sdr) else { throw ContainerError.unsupported }
+			reader = converted
+		}
+		switch audio {
+		case .copy, nil: break
+		case .aac, .ac3:
+			guard let converted = TranscodedSource(inner: reader, target: audio == .aac ? .aac : .ac3) else { throw ContainerError.unsupported }
+			reader = converted
+		case .flac: throw ContainerError.unsupported
+		}
+		return (reader, actual)
 	}
 
 	/// FLAC from the first audio track of the file: the header, then frames as the samples are decoded.

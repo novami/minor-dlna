@@ -20,9 +20,7 @@ nonisolated extension WebRoutes {
 	}
 
 	func registerPlayer(_ r: Router) {
-		registerForget(r)
-		r.get("/api/play") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .get, "/api/play") { req in
 			let q = req.query
 			guard let (o, path, plan) = playable(q["id"], hevc: q["hevc"] == "1") else { return error(.notFound, "Položka už neexistuje.") }
 			if o.videoCodec == "hevc", q["dv"] != "1", await transcoder.probeHDR(path).isDV5 {
@@ -36,9 +34,8 @@ nonisolated extension WebRoutes {
 			                     src: plan.isDirect ? DIDL.mediaPath(o) : "/api/play/\(num)/stream.mp4",
 			                     next: catalog.nextEpisode(o.id).map { .init(id: $0.id, title: $0.title) }))
 		}
-		r.get("/api/play/:id/stream.mp4") { req in await streamMP4(req) }
-		r.post("/api/play/start") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .get, "/api/play/:id/stream.mp4") { req in await streamMP4(req) }
+		on(r, .post, "/api/play/start") { req in
 			struct Body: Decodable {
 				var id: String
 				var t: Double?
@@ -48,7 +45,7 @@ nonisolated extension WebRoutes {
 				/// The previous HLS session of this player.
 				var stop: String?
 			}
-			guard let b = try? JSONDecoder().decode(Body.self, from: req.body) else { return error(.badRequest, "Neplatný požadavek.") }
+			guard let b = req.json(Body.self) else { return error(.badRequest, "Neplatný požadavek.") }
 			if let t = b.stop { await hls.stop(t) }
 			guard let (o, path, plan0) = playable(b.id, hevc: b.hevc == true) else { return error(.notFound, "Položka už neexistuje.") }
 			var plan = plan0
@@ -58,7 +55,7 @@ nonisolated extension WebRoutes {
 			let hdr = b.hls == true && plan.video != nil ? await transcoder.probeHDR(path) : HDR()
 			if hdr.isDV5, b.sdr == true || b.dv != true || plan.video != .copy { return error(.unprocessableContent, Self.dv5Unsupported) }
 			if hdr.transfer != nil, b.sdr == true || plan.video == .h264 { plan.video = .sdr }
-			var start = max(b.t ?? 0, 0)
+			var start = seconds(b.t)
 			// Copied streams start at the keyframe before t; converted video would start later than copied audio.
 			if plan.video == .copy || plan.audio == .copy { start = await transcoder.keyframe(path, before: start) }
 			guard b.hls == true else {
@@ -77,27 +74,21 @@ nonisolated extension WebRoutes {
 				return self.error(.internalServerError, "Převod se nepodařilo spustit.")
 			}
 		}
-		r.post("/api/play/hls/stop") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .post, "/api/play/hls/stop") { req in
 			struct Body: Decodable { var token: String }
-			if let b = try? JSONDecoder().decode(Body.self, from: req.body) { await hls.stop(b.token) }
+			if let b = req.json(Body.self) { await hls.stop(b.token) }
 			return json(["ok": true])
 		}
 		// The random token is the access check: Safari's media player may not send cookies.
 		r.get("/hls/:token/:file") { req in await hlsFile(req.parameters["token"] ?? "", req.parameters["file"] ?? "") }
-		r.get("/api/play/:id/subs.vtt") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .get, "/api/play/:id/subs.vtt") { req in
 			guard let id = req.parameters["id"], Int64(id) != nil, let path = catalog.media(Substring(id))?.subtitle,
-			      let fh = FileHandle(forReadingAtPath: path) else { return HTTPResponse(status: .notFound) }
-			defer { try? fh.close() }
-			let vtt = Subtitles.vtt(try fh.read(upToCount: 5 << 20) ?? Data(), shift: seconds(req.query["t"]))
-			return HTTPResponse(status: .ok, headers: [.contentType: "text/vtt; charset=utf-8", .cacheControl: "no-store"],
-			                body: .data(Data((vtt).utf8)))
+			      let srt = Subtitles.read(path) else { return HTTPResponse(status: .notFound) }
+			return .text(Subtitles.vtt(srt, shift: seconds(req.query["t"].flatMap(Double.init))), type: "text/vtt; charset=utf-8", headers: [.cacheControl: "no-store"])
 		}
-		r.post("/api/position") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .post, "/api/position") { req in
 			struct Body: Decodable { var id: String; var positionMs: Int; var durationMs: Int? }
-			guard let b = try? JSONDecoder().decode(Body.self, from: req.body), b.positionMs > 0,
+			guard let b = req.json(Body.self), b.positionMs > 0,
 			      b.id.first == "I", let path = catalog.media(b.id.dropFirst())?.indexPath else { return error(.badRequest, "Neplatný požadavek.") }
 			do {
 				try store.savePosition(path: path, positionMs: b.positionMs, durationMs: max(b.durationMs ?? 0, 0))
@@ -107,13 +98,9 @@ nonisolated extension WebRoutes {
 			positionSaved()
 			return json(["ok": true])
 		}
-	}
-
-	private func registerForget(_ r: Router) {
-		r.post("/api/unwatch") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .post, "/api/unwatch") { req in
 			struct Body: Decodable { var id: String }
-			guard let b = try? JSONDecoder().decode(Body.self, from: req.body), b.id.first == "I",
+			guard let b = req.json(Body.self), b.id.first == "I",
 			      let path = catalog.media(b.id.dropFirst())?.indexPath else { return error(.badRequest, "Neplatný požadavek.") }
 			do { try store.clearPlayState(path: path) } catch { return self.error(.internalServerError, "Stav se nepodařilo smazat.") }
 			positionSaved()
@@ -130,11 +117,10 @@ nonisolated extension WebRoutes {
 
 	/// Fragmented MP4 over one response, for players that do not take HLS.
 	private func streamMP4(_ req: HTTPRequest) async -> HTTPResponse {
-		if let denied = guarding(req, .login) { return denied }
 		let q = req.query
 		guard let (o, path, plan) = playable(req.parameters["id"], hevc: q["hevc"] == "1") else { return HTTPResponse(status: .notFound) }
 		if plan.isDirect { return HTTPResponse(status: .found, headers: [.location: DIDL.mediaPath(o)]) }
-		let start = seconds(q["t"])
+		let start = seconds(q["t"].flatMap(Double.init))
 		let mime = plan.video == nil ? "audio/mp4" : "video/mp4"
 		// The app cuts the stream into fragments itself, copying or converting video and audio.
 		let native = [.copy, .h264, .sdr, nil].contains(plan.video) && [.copy, .aac, nil].contains(plan.audio)
@@ -147,9 +133,10 @@ nonisolated extension WebRoutes {
 		})
 	}
 
-	private func seconds(_ v: String?) -> Double {
-		guard let v, let f = Double(v), f >= 0, f <= 1e6 else { return 0 } // also rejects NaN
-		return f
+	/// A start time from the page, 0 when it makes no sense.
+	private func seconds(_ v: Double?) -> Double {
+		guard let v, v >= 0, v <= Transcoder.maxStart else { return 0 } // also rejects NaN
+		return v
 	}
 
 	private func hlsFile(_ token: String, _ name: String) async -> HTTPResponse {
@@ -169,8 +156,7 @@ nonisolated extension WebRoutes {
 		}
 		guard let media else { return HTTPResponse(status: .notFound) }
 		let body = name == "master.m3u8" ? HLSPlaylist.master(dir: dir, media: media) : HLSPlaylist.startAtBeginning(media)
-		return HTTPResponse(status: .ok, headers: [.contentType: "application/vnd.apple.mpegurl", .cacheControl: "no-cache"],
-		                body: .data(Data((body).utf8)))
+		return .text(body, type: "application/vnd.apple.mpegurl", headers: [.cacheControl: "no-cache"])
 	}
 }
 

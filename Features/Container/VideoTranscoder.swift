@@ -38,7 +38,6 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 	private var ownScale: Int64 = 90_000
 	private var avcC: [UInt8] = []
 	private var firstDuration: Int64 = 3600
-	private var encodedCount = 0
 
 	/// nil for codecs VideoToolbox does not decode.
 	init?(input: MediaTrack, trackIndex: Int, sdr: Bool) {
@@ -242,7 +241,7 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 			allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing,
 			sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &sample)
 		guard status == noErr, let sample else { throw Failure.status(status) }
-		if p.duration > 0 { firstDuration = p.duration * 90_000 / scale }
+		if p.duration > 0 { firstDuration = MediaTime.rescale(p.duration, from: scale, to: 90_000) }
 		status = VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [._EnableTemporalProcessing], infoFlagsOut: nil) { [weak self] status, _, image, pts, _ in
 			guard let self, status == noErr, let image else { return }
 			let picture = Decoded(pts: pts, image: image)
@@ -271,7 +270,7 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 		var buffer: CVPixelBuffer?
 		guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer) == noErr, let buffer else { return }
 		guard VTPixelTransferSessionTransferImage(transfer, from: image, to: buffer) == noErr else { return }
-		let time = CMTime(value: pts.value * 90_000 / Int64(max(pts.timescale, 1)), timescale: 90_000)
+		let time = CMTime(value: Self.ticks(pts), timescale: 90_000)
 		let properties = first ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
 		first = false
 		let duration = CMTime(value: firstDuration, timescale: 90_000)
@@ -293,56 +292,36 @@ nonisolated final class VideoTranscoder: @unchecked Sendable {
 			key = !(first[kCMSampleAttachmentKey_NotSync] as? Bool ?? false)
 		}
 		let pts = CMSampleBufferGetPresentationTimeStamp(sample), dts = CMSampleBufferGetDecodeTimeStamp(sample)
-		let ticks = { (t: CMTime) -> Int64 in t.value * 90_000 / Int64(max(t.timescale, 1)) }
 		if avcC.isEmpty, let fd = CMSampleBufferGetFormatDescription(sample),
 		   let atoms = CMFormatDescriptionGetExtension(fd, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any], let d = atoms["avcC"] as? Data {
 			avcC = [UInt8](d)
 		}
-		let packet = Packet(track: trackIndex, data: data, pts: ticks(pts), dts: dts.isValid ? ticks(dts) : ticks(pts), duration: firstDuration, keyframe: key)
+		let packet = Packet(track: trackIndex, data: data, pts: Self.ticks(pts), dts: Self.ticks(dts.isValid ? dts : pts), duration: firstDuration, keyframe: key)
 		frames.withLock { $0.append(packet) }
-		encodedCount += 1
 	}
+
+	private static func ticks(_ t: CMTime) -> Int64 { MediaTime.rescale(t.value, from: Int64(t.timescale), to: 90_000) }
 
 	// MARK: Annex B input
 
-	private var parameterSets: [UInt8: [UInt8]] = [:]
+	private var parameterSets: [Int: [UInt8]] = [:]
 
 	/// Length-prefixed NAL units of an Annex B access unit; the decoder is created from the first parameter sets seen.
 	private func annexBToLengthPrefixed(_ b: [UInt8]) throws -> [UInt8]? {
 		let hevc = input.codec == "hevc"
-		var nals: [(type: UInt8, range: Range<Int>)] = []
-		var i = 0, start: Int?
-		while i + 2 < b.count {
-			if b[i] == 0, b[i + 1] == 0, b[i + 2] == 1 {
-				if let s = start { nals.append((b[s], s..<trimmed(b, s, i))) }
-				start = i + 3
-				i += 3
-			} else {
-				i += 1
-			}
-		}
-		if let s = start { nals.append((b[s], s..<b.count)) }
 		var slices: [Range<Int>] = []
-		for n in nals {
-			let type = hevc ? Int(n.type >> 1) & 0x3F : Int(n.type & 0x1F)
+		for unit in Bitstream.annexBUnits(b) {
+			let type = Bitstream.nalType(b[unit.lowerBound], hevc: hevc)
 			if hevc ? (32...34).contains(type) : (7...8).contains(type) {
-				parameterSets[UInt8(type)] = Array(b[n.range])
-			} else if !(hevc ? type == 35 : type == 9) {
-				slices.append(n.range)
+				parameterSets[type] = Array(b[unit])
+			} else if type != (hevc ? 35 : 9) {
+				slices.append(unit)
 			}
 		}
 		if decoder == nil {
-			let wanted: [UInt8] = hevc ? [32, 33, 34] : [7, 8]
+			let wanted = hevc ? [32, 33, 34] : [7, 8]
 			guard wanted.allSatisfy({ parameterSets[$0] != nil }), makeFormat(parameterSets: wanted.compactMap { parameterSets[$0] }), makeDecoder() else { return nil }
 		}
-		var out: [UInt8] = []
-		for r in slices { out += [UInt8(r.count >> 24 & 0xFF), UInt8(r.count >> 16 & 0xFF), UInt8(r.count >> 8 & 0xFF), UInt8(r.count & 0xFF)] + b[r] }
-		return out.isEmpty ? nil : out
-	}
-
-	private func trimmed(_ b: [UInt8], _ s: Int, _ end: Int) -> Int {
-		var e = end
-		while e > s, b[e - 1] == 0 { e -= 1 }
-		return e
+		return slices.isEmpty ? nil : Bitstream.lengthPrefixed(slices, of: b)
 	}
 }

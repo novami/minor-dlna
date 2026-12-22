@@ -63,8 +63,26 @@ final class ContainerTests: XCTestCase {
 				let copy = tmp.appending(path: name)
 				try (round == 3 ? Data(data.prefix(next() % data.count)) : data).write(to: copy)
 				_ = try? MediaProbe.probe(path: copy.path)
+				_ = CoverArt.picture(path: copy.path)
+				if let r = try? MediaProbe.reader(path: copy.path) {
+					_ = try? r.seek(to: 0.7)
+					if let remux = try? FMP4Remuxer(source: r, minDuration: 0) { for _ in 0..<5 { _ = try? remux.next() } }
+				}
 			}
 		}
+	}
+
+	/// Times and sizes from headers saturate instead of overflowing.
+	func testNonsenseTimes() {
+		XCTAssertEqual(MediaTime.rescale(-3003, from: 90_000, to: 1000), -33)
+		XCTAssertEqual(MediaTime.rescale(1, from: 2, to: 1), 1)
+		XCTAssertEqual(MediaTime.rescale(.max, from: 1, to: 90_000), MediaTime.limit)
+		XCTAssertEqual(MediaTime.ticks(.nan, 1000), 0)
+		XCTAssertEqual(MediaTime.ticks(-.infinity, 1000), -MediaTime.limit)
+		XCTAssertEqual(MediaTime.steps(.max, 2), MediaTime.limit)
+		let file = MediaFile(durationMs: -5, tracks: [MediaTrack(width: .max, height: 480, channels: 0, sampleRate: 48_000, timescale: 0)]).validated()
+		XCTAssertNil(file.durationMs)
+		XCTAssertEqual([file.tracks[0].width, file.tracks[0].height, file.tracks[0].channels, file.tracks[0].timescale], [nil, 480, nil, 1])
 	}
 
 	func testHDRFromBitstream() throws {
@@ -360,7 +378,7 @@ final class ContainerTests: XCTestCase {
 		for name in ["xvid_b.avi", "xvid_qb.avi", "xvid_mq.avi", "divx_ac3.avi"] {
 			let path = samples.appending(path: name).path
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
-			XCTAssertTrue(MPEG4VideoDecoder.supports(path: path), name)
+			XCTAssertTrue(OwnDecoders.supports(codec: "mpeg4", path: path), name)
 			let reader = try MediaProbe.reader(path: path)
 			let v = try XCTUnwrap(reader.file.firstVideo)
 			let track = reader.file.tracks[v]
@@ -409,7 +427,7 @@ final class ContainerTests: XCTestCase {
 		for name in ["wmv3_main.mkv", "wmv3_main_b.mkv", "vc1_adv_b.mkv", "vc1_interlaced.mkv", "vc1_field.mkv", "vc1_field_b.mkv"] {
 			let path = samples.appending(path: name).path
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
-			XCTAssertTrue(VC1VideoDecoder.supports(path: path), name)
+			XCTAssertTrue(OwnDecoders.supports(codec: "vc1", path: path), name)
 			let reader = try MediaProbe.reader(path: path)
 			let v = try XCTUnwrap(reader.file.firstVideo)
 			let track = reader.file.tracks[v]

@@ -34,18 +34,28 @@ nonisolated struct WebRoutes: Sendable {
 		case login
 	}
 
-	func register(_ r: Router) {
-		r.get("/") { req in
-			guard let denied = guarding(req, .open) else {
-				return HTTPResponse(status: .ok, headers: [.contentType: "text/html; charset=utf-8", .cacheControl: "no-store"],
-				                body: .data(Data((WebPage.index).utf8)))
-			}
-			return denied
+	/// The page is self-contained. No other site may show it in a frame, where a click could be tricked out of the user.
+	private static let pageHeaders: HTTPHeaders = [
+		.contentType: "text/html; charset=utf-8", .cacheControl: "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+		"Content-Security-Policy": """
+			default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; \
+			base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+			""",
+	]
+
+	/// Registers a route behind the gate; all but the media streams go through here, so none can miss the check.
+	func on(_ r: Router, _ method: HTTPMethod, _ path: String, _ gate: Gate = .login, _ handler: @escaping Router.Handler) {
+		r.on(method, path) { req in
+			if let denied = guarding(req, gate) { return denied }
+			return try await handler(req)
 		}
-		r.post("/api/login") { req in
-			if let denied = guarding(req, .open) { return denied }
+	}
+
+	func register(_ r: Router) {
+		on(r, .get, "/", .open) { _ in HTTPResponse(status: .ok, headers: Self.pageHeaders, body: .data(Data(WebPage.index.utf8))) }
+		on(r, .post, "/api/login", .open) { req in
 			struct Body: Decodable { var password: String }
-			let password = (try? JSONDecoder().decode(Body.self, from: req.body))?.password ?? ""
+			let password = req.json(Body.self)?.password ?? ""
 			let ip = req.remoteIP
 			switch access.login(ip: ip, password: password) {
 			case let .ok(token):
@@ -60,15 +70,13 @@ nonisolated struct WebRoutes: Sendable {
 				return error(.unauthorized, "Nesprávné heslo.")
 			}
 		}
-		r.post("/api/logout") { req in
-			if let denied = guarding(req, .open) { return denied }
+		on(r, .post, "/api/logout", .open) { req in
 			access.logout(Self.token(req))
 			var res = json(["ok": true])
 			res.headers[.setCookie] = "\(Self.cookie)=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"
 			return res
 		}
-		r.get("/api/state") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .get, "/api/state") { req in
 			var s = state()
 			s.local = Self.isLocal(req)
 			return json(s)
@@ -83,21 +91,13 @@ nonisolated struct WebRoutes: Sendable {
 	}
 
 	private func registerLibrary(_ r: Router) {
-		r.get("/api/browse") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .get, "/api/browse") { req in
 			guard let page = try? catalog.page(req.query["id"] ?? "0") else { return error(.notFound, "Položka už neexistuje.") }
 			return json(page)
 		}
-		r.get("/api/search") { req in
-			if let denied = guarding(req, .login) { return denied }
-			return json(["entries": catalog.search(req.query["q"] ?? "").map(BrowseEntry.init)])
-		}
-		r.get("/api/tv") { req in
-			if let denied = guarding(req, .login) { return denied }
-			return await tvState()
-		}
-		r.post("/api/tv/:action") { req in
-			if let denied = guarding(req, .login) { return denied }
+		on(r, .get, "/api/search") { req in json(["entries": catalog.search(req.query["q"] ?? "").map(BrowseEntry.init)]) }
+		on(r, .get, "/api/tv") { _ in await tvState() }
+		on(r, .post, "/api/tv/:action") { req in
 			struct Body: Decodable {
 				var udn: String?
 				var id: String?
@@ -105,7 +105,7 @@ nonisolated struct WebRoutes: Sendable {
 				var command: String?
 				var value: Int?
 			}
-			let b = (try? JSONDecoder().decode(Body.self, from: req.body)) ?? Body()
+			let b = req.json(Body.self) ?? Body()
 			do {
 				switch req.parameters["action"] {
 				case "search":
@@ -155,8 +155,7 @@ nonisolated struct WebRoutes: Sendable {
 		if req.method != .get, req.method != .head, req.headers[Self.csrfHeader] != "1" { return HTTPResponse(status: .forbidden) }
 		if Self.isLocal(req) { return nil }
 		guard access.enabled else {
-			return HTTPResponse(status: .forbidden, headers: [.contentType: "text/plain; charset=utf-8"],
-			                body: .data(Data(("Přístup z jiných zařízení je vypnutý. Zapněte ho v Nastavení aplikace MinorDLNA na Macu.").utf8)))
+			return .text("Přístup z jiných zařízení je vypnutý. Zapněte ho v Nastavení aplikace MinorDLNA na Macu.", status: .forbidden)
 		}
 		if gate == .open || access.valid(Self.token(req)) { return nil }
 		return error(.unauthorized, "login")

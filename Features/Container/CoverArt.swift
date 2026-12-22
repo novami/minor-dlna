@@ -33,7 +33,7 @@ nonisolated enum CoverArt {
 			guard let first = path.first else { return range }
 			for box in MP4.children(moov, range) where box.type == first {
 				// "meta" is a full box in MP4: its children follow four bytes of version and flags.
-				let inner = first == "meta" ? box.data.lowerBound + 4..<box.data.upperBound : box.data
+				let inner = first == "meta" ? min(box.data.lowerBound + 4, box.data.upperBound)..<box.data.upperBound : box.data
 				if let found = find(inner, Array(path.dropFirst())) { return found }
 			}
 			return nil

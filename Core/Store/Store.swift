@@ -212,13 +212,15 @@ nonisolated final class Store: Sendable {
 				ids[lib.id] = try writer.one("INSERT INTO library (uuid) VALUES (?) RETURNING id", lib.id.uuidString) { $0.int64(0) }
 			}
 			// A removed library takes its items along; shows and albums only it had go too.
-			for table in Self.entityTables {
-				try writer.run("DELETE FROM \(table) WHERE id NOT IN (SELECT \(table)_id FROM item WHERE \(table)_id IS NOT NULL)")
-			}
+			try pruneEntities()
 			return ids
 		}
 	}
 
-	/// Albums before artists, which they belong to.
-	static let entityTables = ["show", "album", "artist", "genre"]
+	/// Drops shows, albums, artists and genres no item refers to any more; albums before artists, which they belong to.
+	func pruneEntities() throws {
+		for table in ["show", "album", "artist", "genre"] {
+			try writer.run("DELETE FROM \(table) WHERE id NOT IN (SELECT \(table)_id FROM item WHERE \(table)_id IS NOT NULL)")
+		}
+	}
 }

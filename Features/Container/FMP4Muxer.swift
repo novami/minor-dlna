@@ -32,9 +32,6 @@ nonisolated final class FMP4Muxer {
 		streams = out
 	}
 
-	/// Whether the codec has a sample entry here.
-	static func supports(_ t: MediaTrack) -> Bool { entry(t, id: 1) != nil }
-
 	// MARK: Boxes
 
 	private static func box(_ type: String, _ payload: [UInt8]) -> [UInt8] {
@@ -80,11 +77,8 @@ nonisolated final class FMP4Muxer {
 		return box(type, body)
 	}
 
-	private static func esds(_ asc: [UInt8], oti: Int, id: Int) -> [UInt8] {
-		func desc(_ tag: Int, _ b: [UInt8]) -> [UInt8] { [UInt8(tag), 0x80, 0x80, 0x80, UInt8(b.count)] + b }
-		let specific = asc.isEmpty ? [] : desc(5, asc)
-		let config = desc(4, [UInt8(oti), 0x15] + [0, 0, 0] + u32(0) + u32(0) + specific)
-		return full("esds", 0, 0, desc(3, u16(id) + [0] + config + desc(6, [2])))
+	private static func esds(_ asc: [UInt8], oti: UInt8, id: Int) -> [UInt8] {
+		full("esds", 0, 0, Bitstream.esDescriptor(asc, objectType: oti, id: id))
 	}
 
 	// MARK: Initialisation segment

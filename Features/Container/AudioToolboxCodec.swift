@@ -60,7 +60,7 @@ nonisolated final class AudioToolboxCodec: AudioDecoder {
 	private static func source(_ t: MediaTrack) -> (AudioStreamBasicDescription, [UInt8])? {
 		let rate = Double(t.sampleRate ?? 48_000), ch = t.channels ?? 2
 		switch t.codec {
-		case "aac": return (compressed(kAudioFormatMPEG4AAC, rate: rate, channels: ch, frames: 1024), esds(t.codecPrivate))
+		case "aac": return (compressed(kAudioFormatMPEG4AAC, rate: rate, channels: ch, frames: 1024), Bitstream.esDescriptor(t.codecPrivate, objectType: 0x40))
 		case "ac3": return (compressed(kAudioFormatAC3, rate: rate, channels: ch, frames: 1536), [])
 		case "eac3": return (compressed(kAudioFormatEnhancedAC3, rate: rate, channels: ch, frames: 1536), [])
 		case "mp3": return (compressed(kAudioFormatMPEGLayer3, rate: rate, channels: ch, frames: 1152), [])
@@ -83,14 +83,7 @@ nonisolated final class AudioToolboxCodec: AudioDecoder {
 
 	private static func alacCookie(_ t: MediaTrack) -> [UInt8] {
 		let p = t.codecPrivate
-		return p.count >= 28 ? [0, 0, 0, UInt8(8 + p.count)] + Array("alac".utf8) + p : p
-	}
-
-	/// The cookie for AAC is an ES descriptor with the AudioSpecificConfig inside.
-	static func esds(_ asc: [UInt8]) -> [UInt8] {
-		func desc(_ tag: Int, _ b: [UInt8]) -> [UInt8] { [UInt8(tag), 0x80, 0x80, 0x80, UInt8(b.count)] + b }
-		let config = desc(4, [0x40, 0x15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] + desc(5, asc))
-		return desc(3, [0, 0, 0] + config + desc(6, [2]))
+		return (28...247).contains(p.count) ? [0, 0, 0, UInt8(8 + p.count)] + Array("alac".utf8) + p : p
 	}
 
 	/// Matroska keeps "fLaC" and the metadata blocks as the codec data; the converter wants the blocks.

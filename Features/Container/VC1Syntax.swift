@@ -67,30 +67,30 @@ nonisolated enum VC1Syntax {
 
 	private static func unpack(_ v: Int) -> TransformChoice { TransformChoice(type: v & 3, perMacroblock: v & 4 != 0, pattern: v >> 3) }
 
-	static func macroblockTransform(_ bits: inout VC1Bits, pquant: Int) -> TransformChoice? {
+	static func macroblockTransform(_ bits: inout PictureBits, pquant: Int) -> TransformChoice? {
 		let (vlc, values) = macroblockTables[rateIndex(pquant)]
 		return vlc.read(&bits).map { unpack(values[$0]) }
 	}
 
-	static func blockTransform(_ bits: inout VC1Bits, pquant: Int) -> TransformChoice? {
+	static func blockTransform(_ bits: inout PictureBits, pquant: Int) -> TransformChoice? {
 		let (vlc, values) = blockTables[rateIndex(pquant)]
 		return vlc.read(&bits).map { unpack(values[$0]) }
 	}
 
 	/// The 4 bit sub block pattern of a 4x4 transform.
-	static func fourByFourPattern(_ bits: inout VC1Bits, pquant: Int) -> Int? {
+	static func fourByFourPattern(_ bits: inout PictureBits, pquant: Int) -> Int? {
 		let (vlc, values) = fourByFourTables[rateIndex(pquant)]
 		return vlc.read(&bits).map { values[$0] }
 	}
 
 	/// The sub block pattern of an 8x4 or 4x8 transform: 0 -> both, 10 -> second (bottom or right), 11 -> first (top or left).
-	static func halfPattern(_ bits: inout VC1Bits) -> Int {
+	static func halfPattern(_ bits: inout PictureBits) -> Int {
 		if bits.read(1) == 0 { return 3 }
 		return bits.read(1) == 0 ? 2 : 1
 	}
 
 	/// MVMODE (second false) or MVMODE2 (second true, after intensity compensation); `intensity` means that MVMODE2 and the scale follow.
-	static func mvMode(_ bits: inout VC1Bits, pquant: Int, second: Bool) -> (mode: VC1MotionMode, intensity: Bool) {
+	static func mvMode(_ bits: inout PictureBits, pquant: Int, second: Bool) -> (mode: VC1MotionMode, intensity: Bool) {
 		if pquant > 12 {
 			if bits.read(1) == 1 { return (.halfPelBilinear, false) }
 			if bits.read(1) == 1 { return (.quarter, false) }
@@ -106,7 +106,7 @@ nonisolated enum VC1Syntax {
 	}
 
 	/// BFRACTION: numerator and denominator, or nil for the BI marker.
-	static func fraction(_ bits: inout VC1Bits) -> (Int, Int)? {
+	static func fraction(_ bits: inout PictureBits) -> (Int, Int)? {
 		let short: [(Int, Int)] = [(1, 2), (1, 3), (2, 3), (1, 4), (3, 4), (1, 5), (2, 5)]
 		let first = bits.read(3)
 		if first < 7 { return short[first] }
