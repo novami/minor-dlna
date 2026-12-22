@@ -70,11 +70,7 @@ actor MediaServer {
 		}
 		web.configure(config.remote)
 		var r = Routes(config: config, store: store, libraries: libraries, web: web)
-		let cds = r.cds
-		let meta = config.metadata ? MetadataService(store: store) {
-			_ = try? store.bumpUpdateID()
-			Task { await cds.notifyAll() }
-		} : nil
+		let meta = config.metadata ? MetadataService(store: store, onChange: r.contentChanged) : nil
 		r.meta = meta
 		let routes = r
 		let scanner = LibraryScanner(store: store, libraries: libraries) { _ in
@@ -187,7 +183,7 @@ actor MediaServer {
 			AppLog.server.warning("clear progress: \(error, privacy: .public)")
 			return
 		}
-		routes.web.positionSaved()
+		routes.contentChanged()
 	}
 
 	// MARK: Play on TV

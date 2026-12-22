@@ -17,6 +17,8 @@ nonisolated struct Routes: Sendable {
 	/// Set before the server starts; nil when metadata is off.
 	var meta: MetadataService?
 	let tv: TVController
+	/// Tells the TVs that what they show of the library is out of date.
+	let contentChanged: @Sendable () -> Void
 
 	init(config: ServerConfig, store: Store, libraries: [IndexedLibrary], web access: WebAccess = WebAccess()) {
 		self.config = config
@@ -26,17 +28,15 @@ nonisolated struct Routes: Sendable {
 		catalog = LibraryCatalog(db: store.reader, libraries: libraries, videoArt: true)
 		let cds = Eventer { [("SystemUpdateID", String(store.updateID())), ("ContainerUpdateIDs", "")] }
 		self.cds = cds
-		tv = TVController(store: store, catalog: catalog, port: config.port, profiles: profiles, transcode: true,
-		                  autoNext: config.autoNextEpisode) {
+		let changed = { @Sendable in
 			_ = try? store.bumpUpdateID()
 			Task { await cds.notifyAll() }
 		}
+		contentChanged = changed
+		tv = TVController(store: store, catalog: catalog, port: config.port, profiles: profiles, transcode: true,
+		                  autoNext: config.autoNextEpisode, onProgress: changed)
 		cms = Eventer { [("SourceProtocolInfo", MediaFormat.sourceProtocolInfo), ("SinkProtocolInfo", ""), ("CurrentConnectionIDs", "0")] }
 		icons = config.iconURL.map(Self.renderIcons) ?? [:]
-		let positionSaved = { @Sendable in
-			_ = try? store.bumpUpdateID()
-			Task { await cds.notifyAll() }
-		}
 		let state = { @Sendable [config, store] in
 			let counts = store.counts()
 			return WebRoutes.WebState(name: config.name, version: config.version, libraries: libraries.map {
@@ -44,7 +44,7 @@ nonisolated struct Routes: Sendable {
 			})
 		}
 		web = WebRoutes(access: access, catalog: catalog, tv: tv, store: store, transcoder: transcoder,
-		                hls: HLSSessions(transcoder: transcoder), positionSaved: positionSaved, state: state)
+		                hls: HLSSessions(transcoder: transcoder), positionSaved: changed, state: state)
 	}
 
 	func router() -> Router {
@@ -129,7 +129,7 @@ nonisolated struct Routes: Sendable {
 		case "X_GetFeatureList": // Samsung asks where its basic view should start
 			return ["FeatureList": Self.featureList]
 		case "X_SetBookmark": // Samsung reports where the viewer stopped
-			guard let sec = Int(call.args["PosSecond"]?.trimmingCharacters(in: .whitespaces) ?? ""), sec >= 0,
+			guard let sec = Int(call.args["PosSecond"]?.trimmingCharacters(in: .whitespaces) ?? ""), (0...1_000_000).contains(sec),
 			      let id = call.args["ObjectID"], id.first == "I" else { throw .invalidArgs }
 			guard let path = catalog.media(id.dropFirst())?.indexPath else { throw .noSuchObject }
 			try? store.savePosition(path: path, positionMs: sec * 1000, durationMs: 0)
@@ -206,9 +206,8 @@ nonisolated struct Routes: Sendable {
 	private func subtitles(_ req: HTTPRequest) -> HTTPResponse {
 		let name = req.parameters["file"] ?? ""
 		guard name.hasSuffix(".srt"), let obj = catalog.media(Substring(name.dropLast(4))), let path = obj.subtitle,
-		      let fh = FileHandle(forReadingAtPath: path) else { return HTTPResponse(status: .notFound) }
-		defer { try? fh.close() }
-		let data = Subtitles.utf8((try? fh.read(upToCount: 5 << 20)) ?? Data())
+		      let srt = Subtitles.read(path) else { return HTTPResponse(status: .notFound) }
+		let data = Subtitles.utf8(srt)
 		let h: HTTPHeaders = [.contentType: "text/srt; charset=utf-8", .contentLength: String(data.count)]
 		if req.method == .head { return HTTPResponse(status: .ok, headers: h) }
 		return HTTPResponse(status: .ok, headers: h, body: .data(data))

@@ -36,7 +36,7 @@ actor HLSSessions {
 	func start(_ o: CatalogObject, path: String, plan p: Plan, from start: Double, hdr: HDR, client: String) async throws(StartError) -> String {
 		guard p.video != nil, [.copy, .aac, nil].contains(p.audio), !hdr.isDV5 else { throw .failed("tento formát nelze převést") }
 		guard let lease = await transcoder.acquire() else { throw .busy }
-		let token = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+		let token = SecretToken.make(bytes: 16)
 		let dir = root.appending(path: token)
 		do {
 			try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

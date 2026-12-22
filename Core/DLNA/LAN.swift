@@ -45,8 +45,7 @@ nonisolated struct LANInterface: Sendable, Equatable {
 			      [sa_family_t(AF_INET), sa_family_t(AF_INET6)].contains(addr.pointee.sa_family) else { continue }
 			var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
 			guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
-			let text = String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-			out.insert(String(text.split(separator: "%").first ?? ""))
+			out.insert(String(string(buf).split(separator: "%").first ?? ""))
 		}
 		return out
 	}
@@ -55,7 +54,12 @@ nonisolated struct LANInterface: Sendable, Equatable {
 		var addr = in_addr(s_addr: a)
 		var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
 		inet_ntop(AF_INET, &addr, &buf, socklen_t(buf.count))
-		return String(cString: buf)
+		return string(buf)
+	}
+
+	/// The text before the terminating zero.
+	private static func string(_ buf: [CChar]) -> String {
+		String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
 	}
 
 	static func parse(_ s: String) -> in_addr_t? {

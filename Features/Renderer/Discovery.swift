@@ -9,7 +9,6 @@ nonisolated enum Discovery {
 	/// Sends M-SEARCH for renderers on every LAN interface and returns the description URLs that answer within wait.
 	static func search(wait: Duration) async throws -> Set<String> {
 		let socket = try UDPSocket()
-		defer { socket.close() }
 		let found = Mutex(Set<String>())
 		let reader = Task {
 			for await d in socket.datagrams() {
@@ -58,7 +57,6 @@ nonisolated enum Discovery {
 		guard bytes.count == 6 else { throw TVError("Neplatná MAC adresa televize.") }
 		let packet = [UInt8](repeating: 0xFF, count: 6) + Array([[UInt8]](repeating: bytes, count: 16).joined())
 		let socket = try UDPSocket(broadcast: true)
-		defer { socket.close() }
 		let targets = ["255.255.255.255"] + LANInterface.all().map { LANInterface.format($0.address | ~$0.netmask) }
 		var sent = false
 		for ip in Set(targets) {

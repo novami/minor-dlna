@@ -4,6 +4,13 @@ nonisolated enum Subtitles {
 	/// /subs/<item>.srt
 	static func path(item: Int64) -> String { "/subs/\(item).srt" }
 
+	/// The text of a subtitle file, at most 5 MB of it.
+	static func read(_ path: String) -> Data? {
+		guard let fh = FileHandle(forReadingAtPath: path) else { return nil }
+		defer { try? fh.close() }
+		return (try? fh.read(upToCount: 5 << 20)) ?? Data()
+	}
+
 	/// Strips a BOM and converts non-UTF-8 text from Windows-1250 (usual for older Czech subtitles).
 	static func utf8(_ data: Data) -> Data {
 		let d = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
@@ -49,7 +56,7 @@ nonisolated extension Subtitles {
 	}
 
 	private static func vttTime(_ secs: Double) -> String {
-		let ms = Int(secs * 1000 + 0.5)
+		let ms = Int(MediaTime.ticks(secs, 1000))
 		return String(format: "%02d:%02d:%02d.%03d", ms / 3_600_000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
 	}
 }

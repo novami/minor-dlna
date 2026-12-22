@@ -39,14 +39,20 @@ nonisolated enum PasswordVault {
 	}
 }
 
+/// Random bytes nobody can guess: the system generator is cryptographically secure and cannot fail.
+nonisolated enum SecretToken {
+	static func random(_ count: Int) -> [UInt8] { (0..<count).map { _ in .random(in: .min ... .max) } }
+	/// Hexadecimal, for cookies and URLs.
+	static func make(bytes: Int) -> String { random(bytes).map { String(format: "%02x", $0) }.joined() }
+}
+
 /// PBKDF2-SHA256, stored as "pbkdf2-sha256$rounds$salt$hash" (base64).
 nonisolated enum WebPassword {
 	static let rounds: UInt32 = 600_000
 	static let minLength = 6
 
 	static func hash(_ password: String) -> String {
-		var salt = [UInt8](repeating: 0, count: 16)
-		_ = SecRandomCopyBytes(kSecRandomDefault, salt.count, &salt)
+		let salt = SecretToken.random(16)
 		let key = derive(password, salt: salt, rounds: rounds)
 		return "pbkdf2-sha256$\(rounds)$\(Data(salt).base64EncodedString())$\(Data(key).base64EncodedString())"
 	}
@@ -136,9 +142,7 @@ nonisolated final class WebAccess: Sendable {
 			s.failures[ip] = nil
 			let now = Date()
 			s.tokens = s.tokens.filter { $0.value > now }
-			var bytes = [UInt8](repeating: 0, count: 32)
-			_ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-			let token = bytes.map { String(format: "%02x", $0) }.joined()
+			let token = SecretToken.make(bytes: 32)
 			s.tokens[token] = now.addingTimeInterval(Self.sessionTTL)
 			return .ok(token: token)
 		}

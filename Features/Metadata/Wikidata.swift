@@ -102,7 +102,7 @@ nonisolated struct WikiEntity {
 		guard let q = values("P2047").first as? [String: Any], let amount = (q["amount"] as? String).flatMap({ Double($0.trimmingPrefix("+")) })
 		else { return nil }
 		let minutes = (q["unit"] as? String ?? "").hasSuffix("/Q25235") ? amount * 60 : amount
-		return minutes > 0 ? Int(minutes.rounded()) : nil
+		return minutes > 0 && minutes < 1e6 ? Int(minutes.rounded()) : nil
 	}
 }
 

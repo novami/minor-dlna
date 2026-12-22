@@ -37,14 +37,11 @@ nonisolated final class UDPSocket: Sendable {
 		let rc = withUnsafePointer(to: &addr) {
 			$0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
 		}
-		guard rc == 0 else {
-			let e = errno
-			Darwin.close(fd)
-			throw SocketError(call: "bind", code: e)
-		}
+		guard rc == 0 else { throw SocketError(call: "bind", code: errno) }
 	}
 
-	func close() { Darwin.close(fd) }
+	/// Closed only once nobody holds the socket: a delayed answer must not write to another file with the same number.
+	deinit { close(fd) }
 
 	func joinGroup(_ group: String, interface: in_addr_t) throws {
 		var mreq = ip_mreq(imr_multiaddr: in_addr(s_addr: LANInterface.parse(group) ?? 0), imr_interface: in_addr(s_addr: interface))
@@ -74,11 +71,14 @@ nonisolated final class UDPSocket: Sendable {
 		guard n == data.count else { throw SocketError(call: "send", code: errno) }
 	}
 
-	/// Received datagrams until the consumer stops. Call close() afterwards.
+	/// Received datagrams until the consumer stops.
 	func datagrams() -> AsyncStream<Datagram> {
 		AsyncStream { continuation in
+			// A descriptor of its own, since a cancelled source may still read for a moment.
+			let fd = dup(fd)
+			guard fd >= 0 else { return continuation.finish() }
 			let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "udp.\(fd)"))
-			let fd = fd
+			source.setCancelHandler { Darwin.close(fd) }
 			source.setEventHandler {
 				var buf = [UInt8](repeating: 0, count: 4096)
 				var from = sockaddr_in()

@@ -49,6 +49,9 @@ nonisolated final class Transcoder: Sendable {
 		return await NativeRemux.keyframe(path: path, before: t) ?? t
 	}
 
+	/// The latest start in seconds a client may ask for.
+	static let maxStart = 1e6
+
 	/// Start of "npt=123.4-", "npt=0:02:03.5-" or "npt=10-20" in seconds.
 	static func parseNPT(_ header: String) -> Double? {
 		let h = header.trimmingCharacters(in: .whitespaces)
@@ -59,9 +62,9 @@ nonisolated final class Transcoder: Sendable {
 		guard parts.count <= 3 else { return nil }
 		var secs = 0.0
 		for part in parts {
-			guard let v = Double(part), v >= 0, v.isFinite else { return nil }
+			guard let v = Double(part), v >= 0 else { return nil }
 			secs = secs * 60 + v
 		}
-		return secs
+		return secs <= maxStart ? secs : nil
 	}
 }

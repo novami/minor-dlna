@@ -390,7 +390,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 			for (_, id) in dirs where !used.contains(id) && !missingRoots.contains(dirRoots[id] ?? "") {
 				try db.run("DELETE FROM dir WHERE id = ?", id)
 			}
-			try pruneEntities()
+			try store.pruneEntities()
 			try prunePlayState(lib, missingRoots: missingRoots)
 			return st
 		}
@@ -434,7 +434,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 		defer {
 			if touched {
 				do {
-					try store.writer.transaction { try pruneEntities() }
+					try store.writer.transaction { try store.pruneEntities() }
 					onChange(try store.bumpUpdateID())
 				} catch {
 					AppLog.library.error("probe finish failed: \(error, privacy: .public)")
@@ -508,13 +508,6 @@ nonisolated final class LibraryScanner: BackgroundService {
 		}
 	}
 
-	/// Drops shows, albums, artists and genres no item refers to any more.
-	private func pruneEntities() throws {
-		for table in Store.entityTables {
-			try store.writer.run("DELETE FROM \(table) WHERE id NOT IN (SELECT \(table)_id FROM item WHERE \(table)_id IS NOT NULL)")
-		}
-	}
-
 	/// Creates shows, artists, albums and genres on demand within a scan transaction.
 	private struct Entities {
 		let db: Database
@@ -536,7 +529,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 			if let s = m.show {
 				r.show = try get("s\0" + s, "INSERT INTO show (name, sort_name) VALUES (?, ?) " + upsert, s, Names.sortKey(s))
 			}
-			if let a = m.albumArtist ?? (m.album != nil ? "Neznámý interpret" : nil) {
+			if let a = m.albumArtist ?? (m.album != nil ? AudioMeta.unknownArtist : nil) {
 				r.artist = try get("a\0" + a, "INSERT INTO artist (name, sort_name) VALUES (?, ?) " + upsert, a, Names.sortKey(a))
 			}
 			if let al = m.album, let artist = r.artist {

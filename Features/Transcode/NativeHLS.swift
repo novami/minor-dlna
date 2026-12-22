@@ -20,29 +20,20 @@ nonisolated final class NativeHLS: HLSWorker, @unchecked Sendable {
 
 	/// nil when the app cannot do this file itself.
 	static func start(path: String, from start: Double, hdr: HDR, video: Plan.Video? = .copy, audio: Plan.Audio? = .copy, dir: URL, finished: @escaping @Sendable () -> Void) async -> NativeHLS? {
-		let prepared: (FMP4Remuxer, Double)? = await withCheckedContinuation { cont in
+		let prepared: FMP4Remuxer? = await withCheckedContinuation { cont in
 			DispatchQueue.global(qos: .userInitiated).async {
 				do {
-					var reader = try MediaProbe.reader(path: path)
-					let at = start > 0 ? try reader.seek(to: start) : 0
-					if video == .h264 || video == .sdr {
-						guard let converted = VideoConvertedSource(inner: reader, sdr: video == .sdr) else { throw ContainerError.unsupported }
-						reader = converted
-					}
-					if audio == .aac {
-						guard let converted = TranscodedSource(inner: reader, target: .aac) else { throw ContainerError.unsupported }
-						reader = converted
-					}
+					let (reader, _) = try NativeRemux.source(path: path, start: start, video: video, audio: audio)
 					var colour: MediaTrack.Colour?
 					if video == .copy, let t = hdr.transfer { colour = .init(primaries: 9, transfer: t == "smpte2084" ? 16 : 18, matrix: 9, fullRange: false) }
-					cont.resume(returning: (try FMP4Remuxer(source: reader, minDuration: segment, colour: colour), at))
+					cont.resume(returning: try FMP4Remuxer(source: reader, minDuration: segment, colour: colour))
 				} catch {
 					AppLog.transcode.debug("native hls not possible: \(String(describing: error), privacy: .public)")
 					cont.resume(returning: nil)
 				}
 			}
 		}
-		guard let (remuxer, _) = prepared else { return nil }
+		guard let remuxer = prepared else { return nil }
 		let worker = NativeHLS()
 		DispatchQueue.global(qos: .userInitiated).async {
 			worker.run(remuxer, dir: dir)
@@ -57,12 +48,8 @@ nonisolated final class NativeHLS: HLSWorker, @unchecked Sendable {
 		var entries: [(duration: Double, name: String)] = []
 		var produced = 0.0
 		var target = Int(Self.segment)
-		func write(_ bytes: [UInt8], _ name: String) throws {
-			// Written under another name first, so a player never reads half a file.
-			let tmp = dir.appending(path: name + ".tmp")
-			try Data(bytes).write(to: tmp)
-			try FileManager.default.moveItem(at: tmp, to: dir.appending(path: name))
-		}
+		// Atomic, so a player never reads half a file.
+		func write(_ bytes: [UInt8], _ name: String) throws { try Data(bytes).write(to: dir.appending(path: name), options: .atomic) }
 		func playlist(end: Bool) -> [UInt8] {
 			var s = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:\(target)\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n"
 				+ "#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n"
@@ -77,21 +64,14 @@ nonisolated final class NativeHLS: HLSWorker, @unchecked Sendable {
 				try write(f.data, name)
 				entries.append((f.duration, name))
 				target = max(target, Int(f.duration.rounded(.up)))
-				// The playlist is replaced in one step as well.
-				let tmp = dir.appending(path: "index.m3u8.tmp")
-				try Data(playlist(end: false)).write(to: tmp)
-				_ = try FileManager.default.replaceItemAt(dir.appending(path: "index.m3u8"), withItemAt: tmp)
+				try write(playlist(end: false), "index.m3u8")
 				produced += f.duration
 				// Not further ahead of the clock than the rate allows.
 				while !stopped.withLock({ $0 }), produced > Self.burst + Self.rate * seconds(ContinuousClock.now - began) {
 					Thread.sleep(forTimeInterval: 0.25)
 				}
 			}
-			if !stopped.withLock({ $0 }) {
-				let tmp = dir.appending(path: "index.m3u8.tmp")
-				try Data(playlist(end: true)).write(to: tmp)
-				_ = try FileManager.default.replaceItemAt(dir.appending(path: "index.m3u8"), withItemAt: tmp)
-			}
+			if !stopped.withLock({ $0 }) { try write(playlist(end: true), "index.m3u8") }
 		} catch {
 			AppLog.transcode.error("hls failed: \(String(describing: error), privacy: .public)")
 		}
