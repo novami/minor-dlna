@@ -1,48 +1,5 @@
 import Foundation
 
-/// MSB first bit reader over one chunk of an MPEG-4 Part 2 stream; reads past the end give zeros and set `overrun`.
-nonisolated struct MPEG4Bits {
-	let bytes: [UInt8]
-	private(set) var position = 0
-	private(set) var overrun = false
-
-	init(_ bytes: [UInt8]) { self.bytes = bytes }
-
-	var bitCount: Int { bytes.count * 8 }
-	var remaining: Int { bitCount - position }
-
-	mutating func seek(bit: Int) { position = bit }
-
-	func peek(_ n: Int) -> Int {
-		var v = 0
-		var p = position
-		var left = n
-		while left > 0 {
-			let index = p >> 3
-			let available = 8 - (p & 7)
-			let take = min(available, left)
-			let byte = index < bytes.count ? Int(bytes[index]) : 0
-			v = v << take | (byte >> (available - take)) & ((1 << take) - 1)
-			p += take
-			left -= take
-		}
-		return v
-	}
-
-	mutating func read(_ n: Int) -> Int {
-		let v = peek(n)
-		position += n
-		if position > bitCount { overrun = true }
-		return v
-	}
-
-	mutating func skip(_ n: Int) { position += n; if position > bitCount { overrun = true } }
-	mutating func flag() -> Bool { read(1) == 1 }
-
-	/// Moves to the next byte boundary.
-	mutating func align() { position = (position + 7) & ~7 }
-}
-
 /// A variable length code table read from the rows of `MPEG4Tables`: (code, length, payload...) with `stride` values per row.
 nonisolated struct MPEG4VLC {
 	private var entry: [Int32]
@@ -72,7 +29,7 @@ nonisolated struct MPEG4VLC {
 	}
 
 	/// The index of the row, -1 for the escape code, nil for no match.
-	func read(_ bits: inout MPEG4Bits) -> Int? {
+	func read(_ bits: inout PictureBits) -> Int? {
 		let window = bits.peek(maxLength)
 		let e = entry[window]
 		guard e != 0 else { return nil }

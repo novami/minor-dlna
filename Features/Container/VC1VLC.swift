@@ -1,45 +1,5 @@
 import Foundation
 
-/// MSB first bit reader over one VC-1 data unit; reads past the end give zeros and set `overrun`.
-nonisolated struct VC1Bits {
-	let bytes: [UInt8]
-	private(set) var position = 0
-	private(set) var overrun = false
-
-	init(_ bytes: [UInt8]) { self.bytes = bytes }
-
-	var bitCount: Int { bytes.count * 8 }
-	var remaining: Int { bitCount - position }
-
-	mutating func seek(bit: Int) { position = bit }
-
-	/// Up to 32 bits without advancing.
-	func peek(_ n: Int) -> Int {
-		if n == 0 { return 0 }
-		let index = position >> 3
-		var window: UInt64 = 0
-		for i in 0..<5 { window = window << 8 | UInt64(index + i < bytes.count ? bytes[index + i] : 0) }
-		return Int((window >> UInt64(40 - (position & 7) - n)) & ((1 << UInt64(n)) - 1))
-	}
-
-	mutating func read(_ n: Int) -> Int {
-		let v = peek(n)
-		position += n
-		if position > bitCount { overrun = true }
-		return v
-	}
-
-	mutating func skip(_ n: Int) { position += n; if position > bitCount { overrun = true } }
-	mutating func flag() -> Bool { read(1) == 1 }
-	mutating func align() { position = (position + 7) & ~7 }
-
-	/// 0b -> 0, 10b -> 1, 11b -> 2.
-	mutating func code012() -> Int {
-		if read(1) == 0 { return 0 }
-		return 1 + read(1)
-	}
-}
-
 /// A prefix code table: decodes to the index of the code in the table it was built from, or to a given symbol.
 nonisolated struct VC1VLC {
 	private static let fastBits = 9
@@ -101,7 +61,7 @@ nonisolated struct VC1VLC {
 	}
 
 	/// The decoded symbol, nil when the bits match no code.
-	func read(_ bits: inout VC1Bits) -> Int? {
+	func read(_ bits: inout PictureBits) -> Int? {
 		let window = bits.peek(Self.fastBits)
 		let symbol = fastSymbol[window]
 		if symbol >= 0 {

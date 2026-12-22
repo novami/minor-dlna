@@ -49,11 +49,15 @@ nonisolated enum Bitstream {
 	/// An MPEG-4 elementary stream descriptor for audio, with the AudioSpecificConfig of AAC (object type 0x40) inside.
 	static func esDescriptor(_ asc: [UInt8], objectType: UInt8, id: Int = 0) -> [UInt8] {
 		func desc(_ tag: UInt8, _ b: [UInt8]) -> [UInt8] {
-			[tag, UInt8(0x80 | b.count >> 21 & 0x7F), UInt8(0x80 | b.count >> 14 & 0x7F), UInt8(0x80 | b.count >> 7 & 0x7F), UInt8(b.count & 0x7F)] + b
+			// The size in groups of 7 bits, all but the last one marked.
+			let size: [UInt8] = [21, 14, 7, 0].map { (shift: Int) -> UInt8 in UInt8(b.count >> shift & 0x7F) | (shift > 0 ? 0x80 : 0) }
+			return [tag] + size + b
 		}
 		// Audio stream; the buffer size and bit rates are not stated.
-		let config = desc(4, [objectType, 0x15] + [UInt8](repeating: 0, count: 11) + (objectType == 0x40 ? desc(5, asc) : []))
-		return desc(3, [UInt8(id >> 8 & 0xFF), UInt8(id & 0xFF), 0] + config + desc(6, [2]))
+		var config: [UInt8] = [objectType, 0x15] + [UInt8](repeating: 0, count: 11)
+		if objectType == 0x40 { config += desc(5, asc) }
+		let head: [UInt8] = [UInt8(id >> 8 & 0xFF), UInt8(id & 0xFF), 0]
+		return desc(3, head + desc(4, config) + desc(6, [2]))
 	}
 
 	/// Prepares video packets for MPEG-TS: length-prefixed NAL units become Annex B, an access unit delimiter

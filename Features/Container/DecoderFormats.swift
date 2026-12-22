@@ -57,31 +57,8 @@ nonisolated enum DecoderFormats {
 
 	/// A vpcC record from the uncompressed header of a key frame.
 	private static func vpcC(_ b: [UInt8]) -> [UInt8]? {
-		var r = BitReader(raw: b)
-		guard r.bits(2) == 2 else { return nil }
-		let low = r.bits(1), high = r.bits(1)
-		let profile = high << 1 | low
-		if profile == 3 { _ = r.bits(1) }
-		if r.bits(1) == 1 { return nil } // show_existing_frame
-		guard r.bits(1) == 0 else { return nil } // not a key frame
-		_ = r.bits(2)
-		guard r.bits(24) == 0x498342 else { return nil }
-		var depth = 8
-		if profile >= 2 { depth = r.bits(1) == 1 ? 12 : 10 }
-		let colourSpace = r.bits(3)
-		var chroma = 1 // 4:2:0 vertical
-		var fullRange = 0
-		if colourSpace != 7 {
-			fullRange = r.bits(1)
-			if profile == 1 || profile == 3 {
-				let sx = r.bits(1), sy = r.bits(1)
-				chroma = sx == 1 && sy == 1 ? 1 : sx == 1 ? 2 : 3
-				_ = r.bits(1)
-			}
-		} else if profile == 1 || profile == 3 {
-			chroma = 3
-			fullRange = 1
-		}
-		return [1, 0, 0, 0, UInt8(profile), 10, UInt8(depth << 4 | chroma << 1 | fullRange), 2, 2, 2, 0, 0]
+		guard let h = VP9Header(b) else { return nil }
+		let sampling: Int = h.depth << 4 | h.chroma << 1
+		return [1, 0, 0, 0, UInt8(h.profile), 10, UInt8(sampling) | (h.fullRange ? 1 : 0), 2, 2, 2, 0, 0]
 	}
 }

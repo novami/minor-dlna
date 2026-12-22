@@ -81,26 +81,38 @@ nonisolated enum VideoParams {
 	}
 
 	/// From the first frame of a VP9 stream, when the container carries no configuration.
-	static func vp9(frame b: [UInt8]) -> String? {
+	static func vp9(frame b: [UInt8]) -> String? { VP9Header(b).map { pixFmt(chroma: $0.chroma, depth: $0.depth) } }
+}
+
+/// The uncompressed header of a VP9 key frame.
+nonisolated struct VP9Header {
+	let profile: Int
+	let depth: Int
+	/// 1 for 4:2:0, 2 for 4:2:2, 3 for 4:4:4.
+	let chroma: Int
+	let fullRange: Bool
+
+	/// nil when the bytes do not start a key frame.
+	init?(_ b: [UInt8]) {
 		var r = BitReader(raw: b)
 		guard r.bits(2) == 2 else { return nil }
 		let low = r.bits(1), high = r.bits(1)
-		let profile = high << 1 | low
+		profile = high << 1 | low
 		if profile == 3 { _ = r.bits(1) }
 		if r.bits(1) == 1 { return nil } // show_existing_frame
 		guard r.bits(1) == 0 else { return nil } // not a key frame
 		_ = r.bits(2) // show_frame, error_resilient_mode
 		guard r.bits(24) == 0x498342 else { return nil }
-		let depth = profile >= 2 ? (r.bits(1) == 1 ? 12 : 10) : 8
-		let space = r.bits(3)
-		if space != 7 {
-			_ = r.bits(1)
-			if profile == 1 || profile == 3 {
-				let sx = r.bits(1), sy = r.bits(1)
-				return pixFmt(chroma: sx == 1 && sy == 1 ? 1 : sx == 1 ? 2 : 3, depth: depth)
-			}
-			return pixFmt(chroma: 1, depth: depth)
+		depth = profile >= 2 ? (r.bits(1) == 1 ? 12 : 10) : 8
+		let rgb = r.bits(3) == 7
+		fullRange = rgb || r.bits(1) == 1
+		if rgb {
+			chroma = 3
+		} else if profile == 1 || profile == 3 {
+			let sx = r.bits(1), sy = r.bits(1)
+			chroma = sx == 1 && sy == 1 ? 1 : sx == 1 ? 2 : 3
+		} else {
+			chroma = 1
 		}
-		return pixFmt(chroma: 3, depth: depth)
 	}
 }

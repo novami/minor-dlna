@@ -31,7 +31,7 @@ nonisolated final class MPEG4Decoder {
 
 	private(set) var layer = Layer()
 	var haveLayer = false
-	var bits = MPEG4Bits([])
+	var bits = PictureBits([])
 	var header = VOPHeader()
 	var past: MPEG4Picture?
 	var future: MPEG4Picture?
@@ -71,16 +71,16 @@ nonisolated final class MPEG4Decoder {
 			let end = n + 1 < starts.count ? starts[n + 1].at - 4 : data.count
 			let chunk = Array(data[s.at..<end])
 			if (0x20...0x2F).contains(s.code) {
-				bits = MPEG4Bits(chunk)
+				bits = PictureBits(chunk)
 				try parseLayer()
 			} else if s.code == 0xB3, haveLayer { // group of VOPs: the time base restarts at its time code
-				bits = MPEG4Bits(chunk)
+				bits = PictureBits(chunk)
 				let hours = bits.read(5), minutes = bits.read(6)
 				_ = bits.read(1)
 				timeBase = bits.read(6) + 60 * (minutes + 60 * hours)
 			} else if s.code == 0xB6 {
 				guard haveLayer else { continue }
-				bits = MPEG4Bits(chunk)
+				bits = PictureBits(chunk)
 				try decodePicture()
 			}
 		}
@@ -91,13 +91,6 @@ nonisolated final class MPEG4Decoder {
 	func flush() -> [MPEG4Picture] {
 		defer { pending = nil }
 		return pending.map { [$0] } ?? []
-	}
-
-	/// Whether the headers of `data` describe a stream this decoder can decode; the first layer header is enough.
-	static func supports(_ data: [UInt8]) -> Bool {
-		let d = MPEG4Decoder()
-		_ = try? d.decode(data)
-		return d.haveLayer
 	}
 
 	// MARK: Layer header

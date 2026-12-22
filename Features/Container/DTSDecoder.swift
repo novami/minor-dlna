@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 
 /// Decoder of the DTS core (ETSI TS 102 114, clause 5 and annex C), written from the specification.
 /// The two vector quantizer books of annex D.10 are not part of the public text: high frequency subbands that use them stay silent
@@ -14,7 +13,6 @@ nonisolated final class DTSDecoder: AudioDecoder {
 
 	private struct Channel {
 		var bank = DTSFilterBank()
-		var activeBands = 0
 	}
 	private var state: [Channel] = Array(repeating: Channel(), count: 5)
 	private var lfe = DTSLFE()
@@ -85,6 +83,7 @@ nonisolated final class DTSDecoder: AudioDecoder {
 		guard primary == Self.primaryChannels[amode] else { throw Failure.unsupported }
 		var subs = [Int](), vqStart = [Int](), joinx = [Int](), thuff = [Int](), shuff = [Int](), bhuff = [Int]()
 		for _ in 0..<primary { subs.append(bits.read(5) + 2) }
+		guard subs.allSatisfy({ $0 <= 32 }) else { throw Failure.invalid }
 		for ch in 0..<primary { vqStart.append(min(bits.read(5) + 1, subs[ch])) }
 		for _ in 0..<primary { joinx.append(bits.read(3)) }
 		for _ in 0..<primary { thuff.append(bits.read(2)) }
@@ -382,15 +381,10 @@ nonisolated final class DTSDecoder: AudioDecoder {
 // MARK: Which files can be decoded
 
 nonisolated extension DTSDecoder {
-	private static let verdicts = Mutex<[String: Bool]>([:])
+	private static let verdicts = VerdictCache()
 
 	/// Whether the audio of a file decodes correctly: the first frames must not use ADPCM prediction.
-	static func decodes(path: String) -> Bool {
-		if let known = verdicts.withLock({ $0[path] }) { return known }
-		let verdict = scan(path: path)
-		verdicts.withLock { if $0.count > 4096 { $0.removeAll() }; $0[path] = verdict }
-		return verdict
-	}
+	static func decodes(path: String) -> Bool { verdicts.verdict(path) { scan(path: path) } }
 
 	private static func scan(path: String) -> Bool {
 		guard let reader = try? MediaProbe.reader(path: path), let a = reader.file.firstAudio, reader.file.tracks[a].codec == "dts",

@@ -111,7 +111,7 @@ nonisolated final class AudioTranscoder {
 		}
 		for f in 0..<frames {
 			var l: Float = 0, r: Float = 0
-			for k in 0..<from {
+			for k in 0..<min(from, c.count / 2) { // channels past the eighth have no defined place
 				let v = s[f * from + k]
 				l += v * c[k * 2]
 				r += v * c[k * 2 + 1]

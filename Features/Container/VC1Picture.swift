@@ -4,7 +4,7 @@ private nonisolated let pquantTable = [0, 1, 2, 3, 4, 5, 6, 7, 8, 6, 7, 8, 9, 10
 
 nonisolated extension VC1Decoder {
 	/// Decodes one coded picture and returns the pictures that are ready to show, in display order.
-	func decodePicture(_ input: VC1Bits, simple: Bool, size: Int) throws -> [VC1Frame] {
+	func decodePicture(_ input: PictureBits, simple: Bool, size: Int) throws -> [VC1Frame] {
 		guard let seq = sequence else { throw VC1Error.corrupt }
 		bits = input
 		if let reason = unsupportedReason { throw VC1Error.unsupported(reason) }
@@ -109,13 +109,7 @@ nonisolated extension VC1Decoder {
 		if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.skip = plane } else { header.skipRaw = true }
 		header.mvTable = bits.read(2)
 		header.cbpTable = bits.read(2)
-		parseDeltaQuantizer(seq)
-		if seq.vstransform {
-			header.transformFrame = bits.flag()
-			if header.transformFrame { header.transformType = bits.read(2) }
-		}
-		header.acIndexChroma = bits.code012()
-		header.dcTable = bits.read(1)
+		parseInterTail(seq)
 	}
 
 	private func parseSimpleHeader(_ seq: VC1Sequence) throws {
@@ -246,11 +240,11 @@ nonisolated extension VC1Decoder {
 		header.cbpTable = bits.read(3)
 		header.twoMVBPTable = bits.read(2)
 		header.fourMVBPTable = bits.read(2)
-		parseInterlaceFrameTail(seq)
+		parseInterTail(seq)
 	}
 
-	/// VOPDQUANT, the transform type and the coding set indices that end the header of interlaced frame P and B pictures.
-	private func parseInterlaceFrameTail(_ seq: VC1Sequence) {
+	/// VOPDQUANT, the transform type and the coding set indices that end the header of P and B pictures.
+	func parseInterTail(_ seq: VC1Sequence) {
 		parseDeltaQuantizer(seq)
 		if seq.vstransform {
 			header.transformFrame = bits.flag()
@@ -271,7 +265,7 @@ nonisolated extension VC1Decoder {
 		header.cbpTable = bits.read(3)
 		header.twoMVBPTable = bits.read(2)
 		if header.fourMVSwitch { header.fourMVBPTable = bits.read(2) }
-		parseInterlaceFrameTail(seq)
+		parseInterTail(seq)
 	}
 
 	/// The fields of a B picture after the quantizer: MVMODE is one bit, then the direct and skip bitplanes.
@@ -281,12 +275,6 @@ nonisolated extension VC1Decoder {
 		if let plane = try VC1Bitplane.decode(&bits, columns: columns, rows: rows) { header.skip = plane } else { header.skipRaw = true }
 		header.mvTable = bits.read(2)
 		header.cbpTable = bits.read(2)
-		parseDeltaQuantizer(seq)
-		if seq.vstransform {
-			header.transformFrame = bits.flag()
-			if header.transformFrame { header.transformType = bits.read(2) }
-		}
-		header.acIndexChroma = bits.code012()
-		header.dcTable = bits.read(1)
+		parseInterTail(seq)
 	}
 }

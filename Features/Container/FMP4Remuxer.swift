@@ -1,7 +1,7 @@
 import Foundation
 
-/// Turns the video and the first audio track of a file into fragmented MP4 without re-encoding.
-nonisolated final class FMP4Remuxer {
+/// Turns the video and the first audio track of a file into fragmented MP4 without re-encoding. Used by one thread at a time.
+nonisolated final class FMP4Remuxer: @unchecked Sendable {
 	struct Fragment {
 		var data: [UInt8]
 		/// Where it starts and how long it lasts, in seconds of the stream.

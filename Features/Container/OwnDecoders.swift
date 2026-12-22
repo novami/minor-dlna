@@ -39,19 +39,15 @@ nonisolated enum OwnDecoders {
 		}
 	}
 
-	private static let verdicts = Mutex<[String: Bool]>([:])
+	private static let verdicts = VerdictCache()
 
 	/// Whether the stream of the file is one the decoder for the codec takes; true for codecs of other decoders.
 	static func supports(codec: String, path: String) -> Bool {
 		guard let type = type(codec) else { return true }
-		if let known = verdicts.withLock({ $0[path] }) { return known }
-		var verdict = false
-		if let reader = try? MediaProbe.reader(path: path), let v = reader.file.firstVideo { verdict = type.accepts(reader, track: v) }
-		verdicts.withLock {
-			if $0.count > 4096 { $0.removeAll() }
-			$0[path] = verdict
+		return verdicts.verdict(path) {
+			guard let reader = try? MediaProbe.reader(path: path), let v = reader.file.firstVideo else { return false }
+			return type.accepts(reader, track: v)
 		}
-		return verdict
 	}
 
 	/// Planes of 4:2:0 samples as a pixel buffer for the encoder, cut to the size the container states.
@@ -73,6 +69,21 @@ nonisolated enum OwnDecoders {
 		copy(1, u, stride: cStride, columns: w / 2, rows: h / 2)
 		copy(2, v, stride: cStride, columns: w / 2, rows: h / 2)
 		return buffer
+	}
+}
+
+/// Remembers by path which files a decoder can take: finding out means decoding their start.
+nonisolated final class VerdictCache: Sendable {
+	private let known = Mutex<[String: Bool]>([:])
+
+	func verdict(_ path: String, _ find: () -> Bool) -> Bool {
+		if let v = known.withLock({ $0[path] }) { return v }
+		let v = find()
+		known.withLock {
+			if $0.count > 4096 { $0.removeAll() }
+			$0[path] = v
+		}
+		return v
 	}
 }
 

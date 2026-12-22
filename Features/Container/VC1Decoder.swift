@@ -21,13 +21,12 @@ nonisolated final class VC1Decoder {
 	/// Forward and backward prediction context of the field being decoded.
 	@exclusivity(unchecked) var contextFields = (VC1FieldMotion(), VC1FieldMotion())
 	/// The data of the second field of the picture being decoded.
-	@exclusivity(unchecked) var secondField: VC1Bits?
+	@exclusivity(unchecked) var secondField: PictureBits?
 	@exclusivity(unchecked) var chromaOpposite: [Bool] = []
 	@exclusivity(unchecked) var current = VC1Frame(mbWidth: 1, mbHeight: 1, width: 16, height: 16)
-	@exclusivity(unchecked) var bits = VC1Bits([])
+	@exclusivity(unchecked) var bits = PictureBits([])
 	@exclusivity(unchecked) var header = VC1PictureHeader()
 	@exclusivity(unchecked) var lastRounding = 1
-	@exclusivity(unchecked) var frameLevelFlags = false
 
 	// Block level state of the picture being decoded; luma blocks first, then Cb, then Cr blocks.
 	@exclusivity(unchecked) var mbW = 0
@@ -119,10 +118,10 @@ nonisolated final class VC1Decoder {
 			if data.count > 3, data[0] == 0, data[1] == 0, data[2] == 1 { return try parseUnits(data) }
 			// The second field of a field pair follows with its own start code.
 			let field = Self.startCodes(data).first { $0.suffix == 0x0C }
-			secondField = field.map { VC1Bits(vc1Unescape(data[($0.offset + 4)...])) }
-			return try decodePicture(VC1Bits(vc1Unescape(data[..<(field?.offset ?? data.count)])), simple: false, size: data.count)
+			secondField = field.map { PictureBits(vc1Unescape(data[($0.offset + 4)...])) }
+			return try decodePicture(PictureBits(vc1Unescape(data[..<(field?.offset ?? data.count)])), simple: false, size: data.count)
 		}
-		return try decodePicture(VC1Bits(data), simple: true, size: data.count)
+		return try decodePicture(PictureBits(data), simple: true, size: data.count)
 	}
 
 	func flush() -> [VC1Frame] {
@@ -156,7 +155,7 @@ nonisolated final class VC1Decoder {
 			let end = n + 1 < codes.count ? codes[n + 1].offset : data.count
 			var payload = Array(data[(code.offset + 4)..<end])
 			while payload.last == 0 { payload.removeLast() }
-			var b = VC1Bits(vc1Unescape(payload[...]))
+			var b = PictureBits(vc1Unescape(payload[...]))
 			switch code.suffix {
 			case 0x0F:
 				sequence = try VC1Sequence(advanced: &b)
@@ -166,7 +165,7 @@ nonisolated final class VC1Decoder {
 				secondField = nil
 				if n + 1 < codes.count && codes[n + 1].suffix == 0x0C {
 					let from = codes[n + 1].offset + 4, to = n + 2 < codes.count ? codes[n + 2].offset : data.count
-					secondField = VC1Bits(vc1Unescape(data[from..<to]))
+					secondField = PictureBits(vc1Unescape(data[from..<to]))
 				}
 				output += try decodePicture(b, simple: false, size: payload.count)
 			case 0x0B:
