@@ -1,9 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.3.1
 
 - Fixed: damaged media files no longer stop the app while the library is scanned, a thumbnail is made or a file is converted.
-- Fixed: large MP4 files open faster.
 - Security: requests, TV replies and subtitles with nonsense numbers no longer stop the app.
 - Security: other sites cannot show the web page in a frame.
 
