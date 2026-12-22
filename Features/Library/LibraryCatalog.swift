@@ -274,14 +274,13 @@ nonisolated struct LibraryCatalog: Sendable {
 		case "albums" where c == .music:
 			return try albums(id, "1", "al.sort_title", [], start, count)
 		default:
-			if let f = [Facet.years, .genres, .actors].first(where: { v.hasPrefix($0.prefix) }), c == .movies || c == .shows {
-				guard let ids = try facetIndex(c, f).values[String(v.dropFirst(2))] else { throw UPnPError.noSuchObject }
+			if let ids = try facetIDs(c, v) {
 				let list = ids.map(String.init).joined(separator: ",")
 				if c == .shows { return page(try shows(parent: id, filter: "s.id IN (\(list))"), start, count) }
 				return try itemPage(id, .movie, "i.id IN (\(list))", Self.titleOrder, start, count, [])
 			}
 			if c == .photos, v.hasPrefix("py"), let y = Int(v.dropFirst(2)), Self.years.contains(y) {
-				let (from, to) = (Self.localDate(y, 1), Self.localDate(y + 1, 1))
+				let (from, to) = Self.takenRange(v) ?? (0, 0)
 				return try groups(id, """
 					SELECT CAST(strftime('%m', taken_at, 'unixepoch', 'localtime') AS INTEGER) m, COUNT(*)
 					FROM item WHERE category = ? AND taken_at >= ? AND taken_at < ? GROUP BY m ORDER BY m
@@ -290,8 +289,7 @@ nonisolated struct LibraryCatalog: Sendable {
 					return ("\(base)/pm\(ym)", Self.monthTitle(Substring(ym)))
 				}
 			}
-			if c == .photos, v.hasPrefix("pm"), let (y, m) = Self.parseYM(v.dropFirst(2)) {
-				let from = Self.localDate(y, m), to = m == 12 ? Self.localDate(y + 1, 1) : Self.localDate(y, m + 1)
+			if c == .photos, v.hasPrefix("pm"), let (from, to) = Self.takenRange(v) {
 				return try itemPage(id, .folder, "i.category = ? AND i.taken_at >= ? AND i.taken_at < ?", "i.taken_at, i.sort_title",
 				                    start, count, [cat, from, to])
 			}
@@ -337,6 +335,13 @@ nonisolated struct LibraryCatalog: Sendable {
 		let index = FacetIndex(values: values, order: order)
 		facets.set(key, version, index)
 		return index
+	}
+
+	/// The movies or shows in a group such as "y:1999"; nil when v is not a group.
+	func facetIDs(_ c: MediaCategory, _ v: String) throws -> [Int64]? {
+		guard c == .movies || c == .shows, let f = [Facet.years, .genres, .actors].first(where: { v.hasPrefix($0.prefix) }) else { return nil }
+		guard let ids = try facetIndex(c, f).values[String(v.dropFirst(2))] else { throw UPnPError.noSuchObject }
+		return ids
 	}
 
 	private func facetGroups(_ c: MediaCategory, _ f: Facet, _ start: Int, _ count: Int) throws -> ([CatalogObject], Int) {
@@ -541,13 +546,13 @@ nonisolated struct LibraryCatalog: Sendable {
 
 	// MARK: IDs
 
-	private func parseCategory(_ id: String) throws -> (MediaCategory, String) {
+	func parseCategory(_ id: String) throws -> (MediaCategory, String) {
 		let parts = id.dropFirst().split(separator: "/", maxSplits: 1)
 		guard let c = parts.first.flatMap({ MediaCategory(rawValue: String($0)) }) else { throw UPnPError.noSuchObject }
 		return (c, parts.count > 1 ? String(parts[1]) : "")
 	}
 
-	private func parseShow(_ id: String) throws -> (Int64, Int?) {
+	func parseShow(_ id: String) throws -> (Int64, Int?) {
 		let parts = id.dropFirst().split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
 		guard let show = Int64(parts[0]) else { throw UPnPError.noSuchObject }
 		if parts.count == 1 { return (show, nil) }
@@ -555,7 +560,7 @@ nonisolated struct LibraryCatalog: Sendable {
 		return (show, season)
 	}
 
-	private func dir(_ id: String) throws -> (id: Int64, name: String, category: MediaCategory, parentID: String) {
+	func dir(_ id: String) throws -> (id: Int64, name: String, category: MediaCategory, parentID: String) {
 		let parts = id.dropFirst().split(separator: "/")
 		guard parts.count == 2, let n = Int64(parts[0]), let c = MediaCategory(rawValue: String(parts[1])),
 		      let (name, parent, parentIsRoot) = try db.one("""
@@ -567,9 +572,11 @@ nonisolated struct LibraryCatalog: Sendable {
 		if parentIsRoot, try roots(c).count == 1 { return (n, name, c, folders) }
 		return (n, name, c, "D\(parent)/\(c.rawValue)")
 	}
+}
 
-	// MARK: Dates
+// MARK: Dates
 
+nonisolated extension LibraryCatalog {
 	private static let months = ["Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen", "Září", "Říjen", "Listopad", "Prosinec"]
 
 	/// Years an object ID may ask for; the calendar arithmetic does not take any number.
@@ -587,6 +594,13 @@ nonisolated struct LibraryCatalog: Sendable {
 		let p = ym.split(separator: "-")
 		guard p.count == 2, let y = Int(p[0]), let m = Int(p[1]), years.contains(y), (1...12).contains(m) else { return nil }
 		return (y, m)
+	}
+
+	/// The time span of a photo view, "py<year>" or "pm<year>-<month>".
+	static func takenRange(_ v: String) -> (from: Int64, to: Int64)? {
+		if v.hasPrefix("py"), let y = Int(v.dropFirst(2)), years.contains(y) { return (localDate(y, 1), localDate(y + 1, 1)) }
+		guard v.hasPrefix("pm"), let (y, m) = parseYM(v.dropFirst(2)) else { return nil }
+		return (localDate(y, m), m == 12 ? localDate(y + 1, 1) : localDate(y, m + 1))
 	}
 
 	/// Unix time of local midnight on the first of a month, so the taken_at index can be used.

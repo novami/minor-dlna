@@ -85,6 +85,38 @@ final class MediaTests: XCTestCase {
 		XCTAssertTrue(didl.contains(#">http://h/thumb/7/lrg.jpg</res><res protocolInfo="http-get:*:image/jpeg:DLNA.ORG_PN=JPEG_SM"#))
 		XCTAssertTrue(!didl.contains("/media/"))
 	}
+
+	/// Folders without a picture of their own show what is inside, however deep.
+	func testFolderCollage() async throws {
+		let dir = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "minordlna-\(UUID())")
+		defer { try? FileManager.default.removeItem(at: dir) }
+		let root = dir.appending(path: "Fotky")
+		for (folder, count) in [("Léto/Moře", 3), ("Léto/Hory", 2), ("Zima", 1)] {
+			try FileManager.default.createDirectory(at: root.appending(path: folder), withIntermediateDirectories: true)
+			for n in 1...count {
+				try writeImage(root.appending(path: "\(folder)/IMG_\(n).jpg"), type: "public.jpeg", width: 300, height: 200, orientation: 1)
+			}
+		}
+		let lib = Library(name: "Fotky", paths: [root.path])
+		let store = try Store(url: dir.appending(path: "index.sqlite"))
+		let libs = try store.syncLibraries([lib]).map { IndexedLibrary(id: $0.value, library: lib) }
+		LibraryScanner(store: store, libraries: libs) { _ in }.scanAll(force: true)
+		let routes = Routes(config: ServerConfig(settings: Settings(name: "Test"), version: "test", iconURL: nil), store: store, libraries: libs)
+		let router = routes.router()
+
+		let folders = try routes.catalog.page("Cphotos/folders").entries
+		XCTAssertEqual(folders.map(\.title), ["Léto", "Zima"])
+		XCTAssertEqual(try folders.map { try routes.catalog.pictures($0.id).count }, [5, 1])
+		for path in try folders.compactMap(\.artPath) + [XCTUnwrap(routes.catalog.page("0").entries.first?.artPath)] {
+			let r = await call(router, .get, path)
+			XCTAssertEqual(r.status, .ok)
+			let image = try XCTUnwrap(CGImageSourceCreateWithData(r.body as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+			XCTAssertTrue(image.width == 160 && (106...107).contains(image.height))
+		}
+		XCTAssertEqual(FolderArt.id(String(FolderArt.path("Cmovies/g:Sci-Fi/žánr?").split(separator: "/")[1])), "Cmovies/g:Sci-Fi/žánr?")
+		let missing = await call(router, .get, FolderArt.path("Cmovies/g:nic"))
+		XCTAssertEqual(missing.status, .notFound)
+	}
 }
 
 /// Tags replace the folder layout once probed; the untagged file keeps it.

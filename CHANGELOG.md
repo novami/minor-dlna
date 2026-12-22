@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Folders, categories, years, genres, actors, seasons and artists show a collage of the posters, frames, photos or covers inside them, on the TV, on the web page and in the app.
+
 ## 1.3.1
 
 - Fixed: damaged media files no longer stop the app while the library is scanned, a thumbnail is made or a file is converted.

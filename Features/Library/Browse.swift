@@ -15,7 +15,7 @@ nonisolated struct BrowseEntry: Sendable, Equatable, Identifiable, Encodable {
 	var positionMs: Int
 	var watched: Bool
 	var overview: String?
-	/// Small image on this server: /poster/… or /thumb/….
+	/// Small image on this server: /poster/…, /thumb/… or /folder/….
 	var artPath: String?
 
 	var playable: Bool { kind == .video || kind == .audio }
@@ -36,7 +36,7 @@ nonisolated struct BrowseEntry: Sendable, Equatable, Identifiable, Encodable {
 		watched = o.watched
 		overview = o.overview
 		let photo = kind == .image ? Int64(o.id.dropFirst()) : nil
-		artPath = o.poster.map { DIDL.posterPath($0, "tn") } ?? (o.artItem ?? photo).map { DIDL.thumbPath($0, "tn") }
+		artPath = DIDL.artPath(o) ?? photo.map { DIDL.thumbPath($0, "tn") }
 	}
 }
 

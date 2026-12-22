@@ -71,11 +71,16 @@ nonisolated enum DIDL {
 	static func posterPath(_ meta: Int64, _ size: String) -> String { "/poster/\(meta)/\(size).jpg" }
 
 	private static func art(_ o: CatalogObject, _ baseURL: String) -> String {
-		if let p = o.poster {
-			return #"<upnp:albumArtURI dlna:profileID="JPEG_TN">\#((baseURL + posterPath(p, "tn")).xmlEscaped)</upnp:albumArtURI>"#
-		}
-		guard let n = o.artItem, o.format?.kind != .image else { return "" }
-		return #"<upnp:albumArtURI dlna:profileID="JPEG_TN">\#((baseURL + thumbPath(n, "tn")).xmlEscaped)</upnp:albumArtURI>"#
+		guard o.format?.kind != .image || o.poster != nil, let path = artPath(o) else { return "" }
+		return #"<upnp:albumArtURI dlna:profileID="JPEG_TN">\#((baseURL + path).xmlEscaped)</upnp:albumArtURI>"#
+	}
+
+	/// The small picture of an object: its poster, its own picture, or a collage of what a folder holds.
+	static func artPath(_ o: CatalogObject) -> String? {
+		if let p = o.poster { return posterPath(p, "tn") }
+		if let n = o.artItem { return thumbPath(n, "tn") }
+		// An album without artItem has no cover in any of its tracks.
+		return o.isContainer && o.id != "0" && o.id.first != "B" ? FolderArt.path(o.id) : nil
 	}
 
 	/// A TV-sized rendition first (LG picks the first resource), then the original and smaller sizes. HEIC only as JPEG.
