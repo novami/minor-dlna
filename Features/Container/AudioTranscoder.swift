@@ -55,7 +55,7 @@ nonisolated final class AudioTranscoder {
 
 	/// Packets for what one packet of the source decodes to; may be none while the encoder fills up.
 	func convert(_ p: Packet, scale: Int64) throws -> [Packet] {
-		if started == nil { started = (p.pts * 90_000 + scale / 2) / scale }
+		if started == nil { started = MediaTime.rescale(p.pts, from: scale, to: 90_000) }
 		let samples = Self.mix(try decoder.decode(p.data), from: channelsIn, to: channelsOut)
 		return packets(try encode(samples, false))
 	}

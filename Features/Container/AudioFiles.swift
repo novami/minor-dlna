@@ -4,17 +4,6 @@ import Foundation
 nonisolated enum AudioFiles {
 	// MARK: MP3
 
-	private static let bitrates1 = [
-		[0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
-		[0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
-		[0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
-	]
-	private static let bitrates2 = [
-		[0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
-		[0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
-		[0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
-	]
-
 	static func sniffMP3(_ head: [UInt8]) -> Bool {
 		if head.count >= 3, head[0] == 0x49, head[1] == 0x44, head[2] == 0x33 { return true }
 		return head.count >= 4 && head[0] == 0xFF && head[1] & 0xE0 == 0xE0 && head[1] & 0x06 != 0 && head[1] & 0x18 != 0x08 && head[2] >> 4 != 0xF
@@ -32,31 +21,10 @@ nonisolated enum AudioFiles {
 		if let v1 = try ID3.readV1(src) {
 			for (k, v) in v1.tags where file.tags[k] == nil { file.tags[k] = v }
 		}
-		// First valid frame header: three in a row agree.
 		let b = try src.read(Int64(start), 256 << 10)
-		var i = 0
-		var found: (version: Int, layer: Int, bitrate: Int, rate: Int, channels: Int, pos: Int)?
-		while i + 4 < b.count, found == nil {
-			defer { i += 1 }
-			guard b[i] == 0xFF, b[i + 1] & 0xE0 == 0xE0 else { continue }
-			let v = Int(b[i + 1] >> 3) & 3, l = Int(b[i + 1] >> 1) & 3
-			let br = Int(b[i + 2] >> 4), sr = Int(b[i + 2] >> 2) & 3
-			guard v != 1, l != 0, br != 0, br != 15, sr != 3 else { continue }
-			let layer = 4 - l
-			let rates = [44100, 48000, 32000]
-			let rate = rates[sr] / (v == 3 ? 1 : v == 2 ? 2 : 4)
-			let table = v == 3 ? bitrates1 : bitrates2
-			let kbps = table[layer == 1 ? 0 : layer == 2 ? 1 : 2][br]
-			let pad = Int(b[i + 2] >> 1) & 1
-			let len = layer == 1 ? (12 * kbps * 1000 / rate + pad) * 4 : (layer == 3 && v != 3 ? 72 : 144) * kbps * 1000 / rate + pad
-			// The next header follows right after.
-			guard len > 4, i + len + 2 < b.count, b[i + len] == 0xFF, b[i + len + 1] & 0xE0 == 0xE0 else { continue }
-			found = (v, layer, kbps * 1000, rate, b[i + 3] >> 6 == 3 ? 1 : 2, i)
-		}
-		guard let f = found else { throw ContainerError.invalid("no audio frame") }
-		let samples = f.layer == 1 ? 384 : f.layer == 3 && f.version != 3 ? 576 : 1152
-		let side = f.version == 3 ? (f.channels == 1 ? 17 : 32) : (f.channels == 1 ? 9 : 17)
-		let xing = f.pos + 4 + side
+		guard let (f, pos) = MPEGAudioHeader.first(in: b) else { throw ContainerError.invalid("no audio frame") }
+		let side = f.version1 ? (f.channels == 1 ? 17 : 32) : (f.channels == 1 ? 9 : 17)
+		let xing = pos + 4 + side
 		var frames: Int?
 		var gapless = 0 // encoder delay and padding, which ffmpeg leaves out of the duration
 		if xing + 12 < b.count, ["Xing", "Info"].contains(String(decoding: b[xing..<xing + 4], as: UTF8.self)), b[xing + 7] & 1 != 0 {
@@ -67,17 +35,17 @@ nonisolated enum AudioFiles {
 				let v = Int(b[tag + 21]) << 16 | Int(b[tag + 22]) << 8 | Int(b[tag + 23])
 				gapless = (v >> 12) + (v & 4095)
 			}
-		} else if f.pos + 36 + 18 < b.count, String(decoding: b[f.pos + 36..<f.pos + 40], as: UTF8.self) == "VBRI" {
-			frames = Int(Array(b[f.pos + 14 + 36..<f.pos + 18 + 36]).bigEndian)
+		} else if pos + 36 + 18 < b.count, String(decoding: b[pos + 36..<pos + 40], as: UTF8.self) == "VBRI" {
+			frames = Int(Array(b[pos + 14 + 36..<pos + 18 + 36]).bigEndian)
 		}
 		if let frames, frames > 0 {
-			file.durationMs = max(frames * samples - gapless, 0) * 1000 / f.rate
+			file.durationMs = max(frames * f.samples - gapless, 0) * 1000 / f.sampleRate
 		} else {
 			// Without a frame count ffmpeg divides the file after the ID3v2 tag by the bit rate.
 			file.durationMs = Int((src.size - Int64(start)) * 8000 / Int64(f.bitrate))
 		}
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
-		file.tracks = [MediaTrack(id: 0, kind: .audio, codec: f.layer == 3 ? "mp3" : f.layer == 2 ? "mp2" : "mp1", channels: f.channels, sampleRate: f.rate)]
+		file.tracks = [MediaTrack(id: 0, kind: .audio, codec: f.codec, channels: f.channels, sampleRate: f.sampleRate)]
 		if picture { file.tracks.append(MediaTrack(id: 1, kind: .video, codec: "mjpeg", attachedPicture: true)) }
 		return file
 	}
@@ -97,7 +65,7 @@ nonisolated enum AudioFiles {
 			let last = h[0] & 0x80 != 0, type = Int(h[0] & 0x7F)
 			let len = Int(h[1]) << 16 | Int(h[2]) << 8 | Int(h[3])
 			p += 4
-			if type == 0, len >= 18 {
+			if type == 0, len >= 34 {
 				let b = try src.readExactly(p, len)
 				let rate = Int(b[10]) << 12 | Int(b[11]) << 4 | Int(b[12] >> 4)
 				track.channels = Int(b[12] >> 1 & 7) + 1
@@ -116,7 +84,7 @@ nonisolated enum AudioFiles {
 		file.bitrate = MediaFile.bitrate(size: src.size - base, durationMs: file.durationMs)
 		file.tracks = [track]
 		if picture { file.tracks.append(MediaTrack(id: 1, kind: .video, codec: "mjpeg", attachedPicture: true)) }
-		return file
+		return file.validated()
 	}
 
 	/// Vorbis comment block: vendor, then "KEY=value" entries. Keys are lowercased.
@@ -206,11 +174,11 @@ nonisolated enum AudioFiles {
 			}
 			i -= 1
 		}
-		if let g = granule, rate > 0 { file.durationMs = Int((g - Int64(preskip)) * 1000 / Int64(rate)) }
+		if let g = granule, rate > 0 { file.durationMs = Int(MediaTime.rescale(g - Int64(preskip), from: Int64(rate), to: 1000)) }
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
 		file.tracks = [track]
 		if picture { file.tracks.append(MediaTrack(id: 1, kind: .video, codec: "mjpeg", attachedPicture: true)) }
-		return file
+		return file.validated()
 	}
 
 	// MARK: WAV
@@ -262,7 +230,7 @@ nonisolated enum AudioFiles {
 		if let d = dataSize, byteRate > 0 { file.durationMs = Int(d * 1000 / Int64(byteRate)) }
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
 		file.tracks = [track]
-		return file
+		return file.validated()
 	}
 
 	// MARK: ADTS AAC
@@ -276,42 +244,17 @@ nonisolated enum AudioFiles {
 			file.tags = t.tags
 			start = t.length
 		}
-		let rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350]
+		var window = ReadWindow(src, size: 1 << 20)
 		var p = Int64(start)
-		var frames = 0, rate = 0, channels = 0
-		var buf: [UInt8] = []
-		var bufStart = p
-		while p + 7 <= src.size, frames < 5_000_000 {
-			if p + 7 > bufStart + Int64(buf.count) || p < bufStart {
-				buf = try src.read(p, 1 << 20)
-				bufStart = p
-				if buf.count < 7 { break }
-			}
-			let i = Int(p - bufStart)
-			guard i + 7 <= buf.count, buf[i] == 0xFF, buf[i + 1] & 0xF6 == 0xF0 else { break }
-			let len = Int(buf[i + 3] & 3) << 11 | Int(buf[i + 4]) << 3 | Int(buf[i + 5] >> 5)
-			guard len >= 7 else { break }
-			if frames == 0 {
-				let idx = Int(buf[i + 2] >> 2) & 15
-				guard idx < rates.count else { throw ContainerError.invalid("bad sample rate") }
-				rate = rates[idx]
-				let cfg = Int(buf[i + 2] & 1) << 2 | Int(buf[i + 3] >> 6)
-				channels = [0, 1, 2, 3, 4, 5, 6, 8][min(cfg, 7)]
-			}
+		guard let first = ADTSHeader(try window.read(p, 7), at: 0), let rate = first.sampleRate else { throw ContainerError.invalid("no frames") }
+		var frames = 0
+		while frames < 5_000_000, let h = ADTSHeader(try window.read(p, 7), at: 0), h.length >= h.headerLength {
 			frames += 1
-			p += Int64(len)
+			p += Int64(h.length)
 		}
-		guard frames > 0, rate > 0 else { throw ContainerError.invalid("no frames") }
 		file.durationMs = frames * 1024 * 1000 / rate
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
-		var t = MediaTrack(id: 0, kind: .audio, codec: "aac", channels: channels > 0 ? channels : nil, sampleRate: rate)
-		if let first = try? src.read(Int64(start), 7), first.count == 7 {
-			// AudioSpecificConfig: object type, rate index, channel configuration.
-			let objectType = Int(first[2] >> 6) + 1, index = Int(first[2] >> 2) & 15, config = Int(first[2] & 1) << 2 | Int(first[3] >> 6)
-			let v = objectType << 11 | index << 7 | config << 3
-			t.codecPrivate = [UInt8(v >> 8), UInt8(v & 0xFF)]
-		}
-		file.tracks = [t]
-		return file
+		file.tracks = [MediaTrack(id: 0, kind: .audio, codec: "aac", codecPrivate: first.specificConfig, channels: first.channels, sampleRate: rate)]
+		return file.validated()
 	}
 }

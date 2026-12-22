@@ -23,8 +23,6 @@ nonisolated final class TSReader: PacketSource, @unchecked Sendable {
 	private var readyOffsets: [Int64] = []
 	private var readyHead = 0
 	private var pos: Int64
-	private var buffer: [UInt8] = []
-	private var bufferStart: Int64 = 0
 	private var finished = false
 	/// After a seek: nothing before this presentation time goes out.
 	private var floor: Int64?
@@ -112,9 +110,7 @@ nonisolated final class TSReader: PacketSource, @unchecked Sendable {
 		return v
 	}
 
-	private func pts(_ b: [UInt8], _ i: Int) -> Int64 {
-		Int64(b[i] >> 1 & 7) << 30 | Int64(b[i + 1]) << 22 | Int64(b[i + 2] >> 1) << 15 | Int64(b[i + 3]) << 7 | Int64(b[i + 4] >> 1)
-	}
+	private func pts(_ b: [UInt8], _ i: Int) -> Int64 { Int64(Bitstream.timestamp(b, i)) }
 
 	private func finish(_ pid: Int) {
 		guard let a = assemblies.removeValue(forKey: pid), let i = pids[pid], !a.data.isEmpty, let pts = a.pts else { return }
@@ -129,8 +125,8 @@ nonisolated final class TSReader: PacketSource, @unchecked Sendable {
 	static func isKeyframe(_ b: [UInt8], _ codec: String) -> Bool {
 		let head = b.count > 65_536 ? Array(b[0..<65_536]) : b
 		switch codec {
-		case "h264": return !ElementaryParams.nalUnits(head, hevc: false, type: 5, limit: 1).isEmpty
-		case "hevc": return (16...21).contains { !ElementaryParams.nalUnits(head, hevc: true, type: $0, limit: 1).isEmpty }
+		case "h264": return Bitstream.annexBUnits(head).contains { Bitstream.nalType(head[$0.lowerBound], hevc: false) == 5 }
+		case "hevc": return Bitstream.annexBUnits(head).contains { (16...21).contains(Bitstream.nalType(head[$0.lowerBound], hevc: true)) }
 		default:
 			var i = 0
 			while i + 5 < head.count {
@@ -154,7 +150,7 @@ nonisolated final class TSReader: PacketSource, @unchecked Sendable {
 		guard seconds > 0, let video = file.firstVideo, let durationMs = file.durationMs, durationMs > 0 else { return 0 }
 		let vpid = file.tracks[video].id
 		guard let first = try firstVideo(from: 0, pid: vpid)?.pts else { return 0 }
-		let target = Int64(seconds * 90_000) + first
+		let target = MediaTime.ticks(seconds, 90_000) + first
 		// Where the video is about 12 seconds before the time: from there the last keyframe before it is found.
 		let back = Int64(12 * 90_000)
 		var lo: Int64 = 0, hi = src.size

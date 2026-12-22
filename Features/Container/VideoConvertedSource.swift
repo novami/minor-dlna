@@ -7,8 +7,7 @@ nonisolated final class VideoConvertedSource: PacketSource, @unchecked Sendable 
 	private let index: Int
 	private let sdr: Bool
 	private var transcoder: VideoTranscoder
-	private var pending: [Packet] = []
-	private var pendingHead = 0
+	private var pending = PacketQueue()
 	private var finished = false
 	/// Decode times for containers that state only presentation times: the decoder needs them to put the pictures in order.
 	private var times = DecodeTimes<Packet>()
@@ -27,26 +26,18 @@ nonisolated final class VideoConvertedSource: PacketSource, @unchecked Sendable 
 
 	func next() throws -> Packet? {
 		while true {
-			if pendingHead < pending.count {
-				defer { pendingHead += 1 }
-				return pending[pendingHead]
-			}
-			pending.removeAll(keepingCapacity: true)
-			pendingHead = 0
+			if let p = pending.pop() { return p }
 			if finished { return nil }
 			guard let p = try inner.next() else {
 				finished = true
-				pending = try times.finish().flatMap { try transcoder.convert(stamped($0), scale: scale) } + transcoder.finish()
+				pending.append(contentsOf: try times.finish().flatMap { try transcoder.convert(stamped($0), scale: scale) } + transcoder.finish())
 				continue
 			}
-			if p.track == index {
-				if p.dts != nil {
-					pending = try transcoder.convert(p, scale: scale)
-				} else {
-					pending = try times.add(p, pts: p.pts).flatMap { try transcoder.convert(stamped($0), scale: scale) }
-				}
+			guard p.track == index else { return p }
+			if p.dts != nil {
+				pending.append(contentsOf: try transcoder.convert(p, scale: scale))
 			} else {
-				return p
+				pending.append(contentsOf: try times.add(p, pts: p.pts).flatMap { try transcoder.convert(stamped($0), scale: scale) })
 			}
 		}
 	}
@@ -62,8 +53,7 @@ nonisolated final class VideoConvertedSource: PacketSource, @unchecked Sendable 
 	func seek(to seconds: Double) throws -> Double {
 		let at = try inner.seek(to: seconds)
 		if let t = VideoTranscoder(input: inner.file.tracks[index], trackIndex: index, sdr: sdr) { transcoder = t }
-		pending = []
-		pendingHead = 0
+		pending.removeAll()
 		finished = false
 		times = DecodeTimes<Packet>()
 		return at

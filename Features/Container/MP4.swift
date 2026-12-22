@@ -90,7 +90,8 @@ nonisolated enum MP4 {
 		}
 		guard !file.tracks.isEmpty else { throw ContainerError.invalid("no tracks") }
 		let units = movieDuration > 0 ? movieDuration : fragmentDuration
-		if movieScale > 0, units > 0 { file.durationMs = Int(Int64(units) * 1000 / Int64(movieScale)) }
+		if movieScale > 0, units > 0 { file.durationMs = Int(MediaTime.rescale(Int64(units), from: Int64(movieScale), to: 1000)) }
+		file = file.validated()
 		if file.durationMs == nil, scanFragments, children(moov, 0..<moov.count).contains(where: { $0.type == "mvex" }) {
 			file.durationMs = (try? MP4Reader.open(src: src, file: file))?.durationMs
 		}
@@ -306,12 +307,10 @@ nonisolated enum MP4 {
 			return cfg > 0 && cfg < aacChannels.count ? aacChannels[cfg] : nil
 		case "ac3":
 			guard let d = dac3, d.count >= 3 else { return nil }
-			let acmod = Int(d[1] >> 3) & 7, lfe = Int(d[1] >> 2) & 1
-			return [2, 1, 2, 3, 3, 4, 4, 5][acmod] + lfe
+			return ElementaryParams.ac3Channels(acmod: Int(d[1] >> 3), lfe: Int(d[1] >> 2) & 1)
 		case "eac3":
 			guard let d = dec3, d.count >= 5 else { return nil }
-			let acmod = Int(d[3] >> 1) & 7, lfe = Int(d[3]) & 1
-			return [2, 1, 2, 3, 3, 4, 4, 5][acmod] + lfe
+			return ElementaryParams.ac3Channels(acmod: Int(d[3] >> 1), lfe: Int(d[3]) & 1)
 		default:
 			return nil
 		}
@@ -324,7 +323,7 @@ nonisolated enum MP4 {
 		"\u{A9}wrt": "composer", "\u{A9}cmt": "comment", "\u{A9}too": "encoder", "\u{A9}grp": "grouping", "desc": "description", "cprt": "copyright",
 	]
 
-	private static func readTags(_ b: [UInt8], _ box: Box, into tags: inout [String: String], picture tracks: inout [MediaTrack]) {
+	private static func readTags(_ b: [UInt8], _ box: Box, depth: Int = 0, into tags: inout [String: String], picture tracks: inout [MediaTrack]) {
 		var range = box.data
 		if box.type == "meta" {
 			// A full box in MP4, a plain one in QuickTime.
@@ -332,7 +331,7 @@ nonisolated enum MP4 {
 			range = String(decoding: b[range.lowerBound + 4..<range.lowerBound + 8], as: UTF8.self) == "hdlr" ? range : range.lowerBound + 4..<range.upperBound
 		}
 		for c in children(b, range) {
-			if c.type == "meta" { readTags(b, c, into: &tags, picture: &tracks) }
+			if c.type == "meta", depth < 4 { readTags(b, c, depth: depth + 1, into: &tags, picture: &tracks) }
 			guard c.type == "ilst" else { continue }
 			for item in children(b, c.data) {
 				for d in children(b, item.data) where d.type == "data" {

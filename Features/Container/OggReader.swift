@@ -3,106 +3,86 @@ import Foundation
 /// Packets of an Ogg file with Vorbis or Opus audio.
 nonisolated final class OggReader: PacketSource, @unchecked Sendable {
 	let file: MediaFile
-	private let src: ByteSource
+	private var window: ReadWindow
 	private var pos: Int64 = 0
+	/// Header packets still to be skipped.
 	private var headers: Int
 	private var carry: [UInt8] = []
-	private var queue: [Packet] = []
-	private var queueHead = 0
+	private var queue = PacketQueue()
 	private var lastGranule: Int64 = 0
-	private var packets = 0
-	private let rate: Int64
 
 	init(path: String) throws {
-		src = try ByteSource(path: path)
+		let src = try ByteSource(path: path)
+		window = ReadWindow(src, size: 1 << 18)
 		var f = try AudioFiles.probeOgg(src)
 		guard let t = f.tracks.first, t.codec == "vorbis" || t.codec == "opus" else { throw ContainerError.unsupported }
-		headers = t.codec == "vorbis" ? 3 : 2
-		rate = Int64(t.codec == "opus" ? 48_000 : t.sampleRate ?? 44_100)
-		f.tracks[0].timescale = Int(rate)
+		headers = Self.headerCount(t.codec)
+		f.tracks[0].timescale = t.codec == "opus" ? 48_000 : t.sampleRate ?? 44_100
 		file = f
 	}
 
+	private static func headerCount(_ codec: String) -> Int { codec == "vorbis" ? 3 : 2 }
+
 	func next() throws -> Packet? {
 		while true {
-			if queueHead < queue.count {
-				defer { queueHead += 1 }
-				return queue[queueHead]
-			}
-			queue.removeAll(keepingCapacity: true)
-			queueHead = 0
+			if let p = queue.pop() { return p }
 			guard try page() else { return nil }
 		}
 	}
 
 	/// Reads one page; false at the end of the file.
 	private func page() throws -> Bool {
-		let h = try src.read(pos, 27)
-		guard h.count == 27, h[0] == 0x4F, h[1] == 0x67, h[2] == 0x67, h[3] == 0x53 else { return false }
-		let count = Int(h[26])
-		let table = try src.readExactly(pos + 27, count)
-		var at = pos + 27 + Int64(count)
-		let granule = Int64(bitPattern: Array(h[6..<14].reversed()).bigEndian)
-		let continued = h[5] & 1 != 0
-		if !continued { carry = [] }
-		var done: [[UInt8]] = []
-		for seg in table {
-			carry += try src.readExactly(at, Int(seg))
-			at += Int64(seg)
-			if seg < 255 {
-				done.append(carry)
-				carry = []
-			}
-		}
-		pos = at
+		let h = try window.read(pos, 27)
+		guard h.count == 27, AudioFiles.sniffOgg(h) else { return false }
+		let table = try window.readExactly(pos + 27, Int(h[26])).map(Int.init)
+		let body = try window.readExactly(pos + 27 + Int64(table.count), table.reduce(0, +))
+		pos += Int64(27 + table.count + body.count)
+		if h[5] & 1 == 0 { carry = [] } // the page does not continue a packet
 		var fresh: [[UInt8]] = []
-		for d in done {
-			if headers > 0 {
-				headers -= 1
-			} else {
-				fresh.append(d)
-			}
+		var at = 0
+		for size in table {
+			carry += body[at..<at + size]
+			at += size
+			guard size < 255 else { continue }
+			if headers > 0 { headers -= 1 } else { fresh.append(carry) }
+			carry = []
 		}
-		// Times of the packets of a page spread evenly up to its granule position.
-		let end = granule >= 0 ? granule : lastGranule
+		guard carry.count <= ByteSource.maxRead else { throw ContainerError.invalid("packet too large") }
+		// Times of the packets of a page spread evenly up to its granule position, which is -1 when no packet ends in it.
+		let granule = Int64(bitPattern: Array(h[6..<14].reversed()).bigEndian)
+		let end = granule >= 0 ? MediaTime.clamp(granule) : lastGranule
 		for (i, d) in fresh.enumerated() {
-			let at = lastGranule + (end - lastGranule) * Int64(i) / Int64(max(fresh.count, 1))
-			queue.append(Packet(track: 0, data: d, pts: max(at, 0), dts: max(at, 0), duration: 0, keyframe: true))
+			let t = max(lastGranule + MediaTime.rescale(end - lastGranule, from: Int64(fresh.count), to: Int64(i)), 0)
+			queue.append(Packet(track: 0, data: d, pts: t, dts: t, duration: 0, keyframe: true))
 		}
-		if granule >= 0 { lastGranule = granule }
+		lastGranule = end
 		return true
 	}
 
 	func seek(to seconds: Double) throws -> Double {
-		pos = 0
-		carry = []
-		queue = []
-		queueHead = 0
+		restart(at: 0)
 		lastGranule = 0
-		headers = file.tracks[0].codec == "vorbis" ? 3 : 2
+		headers = Self.headerCount(file.tracks[0].codec)
 		// Past the header packets: the audio starts at this page.
 		while headers > 0, try page() {}
-		queue = []
-		queueHead = 0
-		var previous = pos
+		queue.removeAll()
 		guard seconds > 0 else { return 0 }
 		// Walk the pages until the one that ends after the time and start at the page before it, to warm the decoder up.
-		let target = Int64(seconds * Double(rate))
+		let target = MediaTime.ticks(seconds, Double(file.tracks[0].timescale))
+		var previous = pos
 		while true {
 			let at = pos
-			guard try page() else { break }
-			if lastGranule >= target {
-				pos = previous
-				carry = []
-				queue = []
-				queueHead = 0
-				return seconds
-			}
+			guard try page(), lastGranule < target else { break }
 			previous = at
-			queue = []
-			queueHead = 0
+			queue.removeAll()
 		}
-		pos = previous
+		restart(at: previous)
 		return seconds
+	}
+
+	private func restart(at offset: Int64) {
+		pos = offset
+		carry = []
+		queue.removeAll()
 	}
 }

@@ -4,13 +4,11 @@ import Foundation
 nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 	let file: MediaFile
 	private let inner: PacketSource
-	private var replay: [Packet]
-	private var replayHead = 0
-	private var queue: [Packet] = []
-	private var queueHead = 0
+	/// Packets read ahead in the initialiser.
+	private var replay = PacketQueue()
+	private var queue = PacketQueue()
 	private let videoIndex: Int?, audioIndex: Int?
 	private let hevc: Bool
-	private var audioNext: Int64?
 	private var rate = 48_000
 
 	/// Reads ahead to the parameter sets and the first ADTS header; throws when the codecs cannot be carried.
@@ -30,11 +28,13 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 		while (v != nil && (sps == nil || pps == nil || (hevc && vps == nil))) || (adts && asc == nil), seen.count < 400, let p = try inner.next() {
 			seen.append(p)
 			if p.track == v {
-				vps = vps ?? ElementaryParams.nalUnits(p.data, hevc: true, type: 32, limit: 1 << 16).first
-				sps = sps ?? ElementaryParams.nalUnits(p.data, hevc: hevc, type: hevc ? 33 : 7, limit: 1 << 16).first
-				pps = pps ?? ElementaryParams.nalUnits(p.data, hevc: hevc, type: hevc ? 34 : 8, limit: 1 << 16).first
-			} else if adts, p.track == a, p.data.count > 7 {
-				asc = Self.specificConfig(p.data)
+				// The configuration records state their lengths in 16 bits.
+				func find(_ type: Int) -> [UInt8]? { ElementaryParams.nalUnit(p.data, hevc: hevc, type: type, limit: 0xFFFF) }
+				if hevc { vps = vps ?? find(32) }
+				sps = sps ?? find(hevc ? 33 : 7)
+				pps = pps ?? find(hevc ? 34 : 8)
+			} else if adts, p.track == a, asc == nil {
+				asc = ADTSHeader.first(in: p.data)?.specificConfig
 			}
 		}
 		if let v {
@@ -56,7 +56,7 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 			rate = f.tracks[a].sampleRate ?? 48_000
 		}
 		file = f
-		replay = seen
+		replay.append(contentsOf: seen)
 		videoIndex = v
 		audioIndex = adts ? a : nil
 		self.hevc = hevc
@@ -70,16 +70,7 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 		let subLayers = r.bits(3), nested = r.bits(1)
 		var general: [UInt8] = []
 		for _ in 0..<12 { general.append(UInt8(r.bits(8))) }
-		var profilePresent: [Bool] = [], levelPresent: [Bool] = []
-		for _ in 0..<subLayers {
-			profilePresent.append(r.bits(1) == 1)
-			levelPresent.append(r.bits(1) == 1)
-		}
-		if subLayers > 0 { for _ in subLayers..<8 { _ = r.bits(2) } }
-		for i in 0..<subLayers {
-			if profilePresent[i] { for _ in 0..<11 { _ = r.bits(8) } }
-			if levelPresent[i] { _ = r.bits(8) }
-		}
+		r.skipSubLayers(subLayers)
 		_ = r.ue()
 		let chroma = r.ue()
 		if chroma == 3 { _ = r.bits(1) }
@@ -97,34 +88,12 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 		return out
 	}
 
-	private static func specificConfig(_ b: [UInt8]) -> [UInt8]? {
-		var i = 0
-		while i + 7 < b.count {
-			if b[i] == 0xFF, b[i + 1] & 0xF6 == 0xF0 {
-				let third = Int(b[i + 2]), fourth = Int(b[i + 3])
-				let type: Int = (third >> 6) + 1
-				let rate: Int = third >> 2 & 15
-				let channels: Int = (third & 1) << 2 | fourth >> 6
-				let v: Int = type << 11 | rate << 7 | channels << 3
-				return [UInt8(v >> 8), UInt8(v & 0xFF)]
-			}
-			i += 1
-		}
-		return nil
-	}
-
 	func next() throws -> Packet? {
 		while true {
-			if queueHead < queue.count {
-				defer { queueHead += 1 }
-				return queue[queueHead]
-			}
-			queue.removeAll(keepingCapacity: true)
-			queueHead = 0
+			if let p = queue.pop() { return p }
 			let p: Packet
-			if replayHead < replay.count {
-				p = replay[replayHead]
-				replayHead += 1
+			if let seen = replay.pop() {
+				p = seen
 			} else if let n = try inner.next() {
 				p = n
 			} else {
@@ -137,7 +106,7 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 					return q
 				}
 			} else if p.track == audioIndex {
-				queue = splitADTS(p)
+				queue.append(contentsOf: splitADTS(p))
 			} else {
 				return p
 			}
@@ -146,31 +115,8 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 
 	/// Annex B units as length-prefixed NAL units, without the parameter sets and delimiters a sample entry holds.
 	private static func lengthPrefixed(_ b: [UInt8], hevc: Bool) -> [UInt8]? {
-		var out: [UInt8] = []
-		var i = 0, start: Int?
-		func add(_ s: Int, _ e: Int) {
-			var end = e
-			while end > s, b[end - 1] == 0 { end -= 1 }
-			guard end > s else { return }
-			if hevc {
-				guard !(32...35).contains(Int(b[s] >> 1) & 0x3F) else { return }
-			} else {
-				let type = b[s] & 0x1F
-				guard type != 9, type != 7, type != 8 else { return }
-			}
-			out += [UInt8((end - s) >> 24 & 0xFF), UInt8((end - s) >> 16 & 0xFF), UInt8((end - s) >> 8 & 0xFF), UInt8((end - s) & 0xFF)] + b[s..<end]
-		}
-		while i + 2 < b.count {
-			if b[i] == 0, b[i + 1] == 0, b[i + 2] == 1 {
-				if let s = start { add(s, i) }
-				start = i + 3
-				i += 3
-			} else {
-				i += 1
-			}
-		}
-		if let s = start { add(s, b.count) }
-		return out.isEmpty ? nil : out
+		let units = Bitstream.annexBUnits(b).filter { !(hevc ? 32...35 : 7...9).contains(Bitstream.nalType(b[$0.lowerBound], hevc: hevc)) }
+		return units.isEmpty ? nil : Bitstream.lengthPrefixed(units, of: b)
 	}
 
 	/// The frames of an ADTS packet without their headers, a frame after another from the packet's time.
@@ -179,21 +125,17 @@ nonisolated final class TransportToMP4: PacketSource, @unchecked Sendable {
 		var i = 0
 		var at = p.pts
 		let step = Int64(1024) * 90_000 / Int64(max(rate, 1))
-		while i + 7 <= p.data.count, p.data[i] == 0xFF, p.data[i + 1] & 0xF6 == 0xF0 {
-			let length = Int(p.data[i + 3] & 3) << 11 | Int(p.data[i + 4]) << 3 | Int(p.data[i + 5] >> 5)
-			let header = p.data[i + 1] & 1 == 0 ? 9 : 7
-			guard length > header, i + length <= p.data.count else { break }
-			out.append(Packet(track: p.track, data: Array(p.data[i + header..<i + length]), pts: at, dts: at, duration: step, keyframe: true))
+		while let h = ADTSHeader(p.data, at: i), h.length > h.headerLength, i + h.length <= p.data.count {
+			out.append(Packet(track: p.track, data: Array(p.data[i + h.headerLength..<i + h.length]), pts: at, dts: at, duration: step, keyframe: true))
 			at += step
-			i += length
+			i += h.length
 		}
 		return out
 	}
 
 	func seek(to seconds: Double) throws -> Double {
-		replayHead = replay.count
-		queue = []
-		queueHead = 0
+		replay.removeAll()
+		queue.removeAll()
 		return try inner.seek(to: seconds)
 	}
 }

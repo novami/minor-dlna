@@ -76,7 +76,7 @@ nonisolated final class FMP4Remuxer {
 	private func sampleRun(_ items: [Interleaver.Item], stream: Int, end: Int64?) -> [FMP4Muxer.Sample] {
 		guard !items.isEmpty else { return [] }
 		let scale = Int64(muxer.streams[stream].timescale)
-		func ticks(_ t: Int64) -> Int64 { (t * scale + 45_000) / 90_000 }
+		func ticks(_ t: Int64) -> Int64 { MediaTime.rescale(t, from: 90_000, to: scale) }
 		var out: [FMP4Muxer.Sample] = []
 		for (i, x) in items.enumerated() {
 			let dts = ticks(x.dts)
@@ -84,7 +84,7 @@ nonisolated final class FMP4Remuxer {
 			var duration = next.map { $0 - dts } ?? 0
 			if duration <= 0 {
 				// The last sample of the file: its nominal length, or the one before.
-				let nominal = x.packet.duration * scale / Int64(file.tracks[x.packet.track].timescale)
+				let nominal = MediaTime.rescale(x.packet.duration, from: Int64(file.tracks[x.packet.track].timescale), to: scale)
 				duration = nominal > 0 ? nominal : (out.last?.duration ?? scale / 25)
 			}
 			out.append(FMP4Muxer.Sample(data: x.packet.data, dts: dts, pts: ticks(x.pts), duration: duration, keyframe: x.packet.keyframe))

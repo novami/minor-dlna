@@ -69,6 +69,7 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 			guard b[p] == 0, b[p + 1] == 0, b[p + 2] == 1 else { p += 1; continue }
 			let id = Int(b[p + 3])
 			if id == 0xBA {
+				guard p + 14 <= b.count else { break } // the header continues in the next read
 				p += b[p + 4] >> 6 == 1 ? 14 + Int(b[p + 13] & 7) : 12
 				consumed = p
 				continue
@@ -119,9 +120,7 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 		cut(key, final: false)
 	}
 
-	private func stamp(_ b: [UInt8], _ i: Int) -> Int64 {
-		Int64(b[i] >> 1 & 7) << 30 | Int64(b[i + 1]) << 22 | Int64(b[i + 2] >> 1) << 15 | Int64(b[i + 3]) << 7 | Int64(b[i + 4] >> 1)
-	}
+	private func stamp(_ b: [UInt8], _ i: Int) -> Int64 { Int64(Bitstream.timestamp(b, i)) }
 
 	// MARK: Cutting packets
 
@@ -129,7 +128,7 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 		guard var s = streams[key], let t = index[key] else { return }
 		let track = file.tracks[t]
 		let video = track.kind == .video
-		let cut: Cut = video ? Self.pictures(s.data, final: final) : Self.frames(s.data, codec: track.codec, final: final)
+		let cut: Cut = video ? Self.pictures(s.data, final: final) : Self.frames(s.data, codec: track.codec)
 		let (units, used) = (cut.units, cut.used)
 		for u in units {
 			// A picture takes the time of the PES packet its start code is in, a frame that of the packet it starts in.
@@ -214,7 +213,6 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 		 672, 672, 768, 768, 960, 960, 1152, 1152, 1344, 1344, 1536, 1536, 1728, 1728, 1920, 1920],
 	]
 
-	/// Whole frames of an audio stream; the bytes of a frame still incomplete stay for the next call.
 	/// Duration of the audio frame at `i`, in 90 kHz ticks.
 	private static func frameTicks(_ d: [UInt8], _ i: Int, codec: String, rate: Int) -> Int64 {
 		var samples = 1152
@@ -228,7 +226,8 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 		return Int64(samples) * 90_000 / Int64(max(rate, 1))
 	}
 
-	private static func frames(_ d: [UInt8], codec: String, final: Bool) -> (units: [(range: Range<Int>, key: Bool)], used: Int) {
+	/// Whole frames of an audio stream; the bytes of a frame still incomplete stay for the next call.
+	private static func frames(_ d: [UInt8], codec: String) -> (units: [(range: Range<Int>, key: Bool)], used: Int) {
 		var units: [(Range<Int>, Bool)] = []
 		var i = 0
 		while i + 8 < d.count {
@@ -242,9 +241,7 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 			case "dts":
 				if d[i] == 0x7F, d[i + 1] == 0xFE, d[i + 2] == 0x80, d[i + 3] == 0x01 { length = (Int(d[i + 5] & 3) << 12 | Int(d[i + 6]) << 4 | Int(d[i + 7] >> 4)) + 1 }
 			default:
-				if d[i] == 0xFF, d[i + 1] & 0xE0 == 0xE0, d[i + 1] & 0x06 != 0, ["", "mp1", "mp2", "mp3"][4 - Int(d[i + 1] >> 1 & 3)] == codec {
-					length = ElementaryParams.mpegFrameLength(Array(d[i..<i + 4]))
-				}
+				if let h = MPEGAudioHeader(d, at: i), h.codec == codec { length = h.length }
 			}
 			if length == 0 {
 				i += 1
@@ -255,7 +252,6 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 				break
 			}
 		}
-		_ = final
 		return (units, i)
 	}
 
@@ -273,7 +269,7 @@ nonisolated final class PSReader: PacketSource, @unchecked Sendable {
 		let fraction = max(seconds - 12, 0) / (Double(durationMs) / 1000)
 		pos = Int64(Double(src.size) * min(fraction, 0.999))
 		guard let first = try firstTime(video) else { return 0 }
-		let target = Int64(seconds * 90_000) + first
+		let target = MediaTime.ticks(seconds, 90_000) + first
 		var best: (offset: Int64, pts: Int64)?
 		scan: while !finished {
 			try fill()

@@ -42,9 +42,9 @@ nonisolated enum LegacyContainers {
 			}
 		}
 		guard !file.tracks.isEmpty else { throw ContainerError.invalid("no streams") }
-		if seconds > 0 { file.durationMs = Int(seconds * 1000) }
+		if seconds > 0 { file.durationMs = Int(MediaTime.ticks(seconds, 1000)) }
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
-		return file
+		return file.validated()
 	}
 
 	private static func stream(_ b: [UInt8], _ range: Range<Int>) -> (MediaTrack, Double) {
@@ -95,14 +95,14 @@ nonisolated enum LegacyContainers {
 		var order: [Int] = []
 		var firstPTS: Int?
 		var p = 0
-		while p + 9 < data.count {
+		while p + 14 <= data.count {
 			guard data[p] == 0, data[p + 1] == 0, data[p + 2] == 1 else { p += 1; continue }
 			let id = Int(data[p + 3])
 			if id == 0xBA {
 				p += data[p + 4] >> 6 == 1 ? 14 + Int(data[p + 13] & 7) : 12
 				continue
 			}
-			guard id >= 0xBB, id != 0xFF, p + 6 < data.count else { p += 4; continue }
+			guard id >= 0xBB, id != 0xFF else { p += 4; continue }
 			let len = Int(data[p + 4]) << 8 | Int(data[p + 5])
 			guard id == 0xBD || (0xC0...0xEF).contains(id) else { p += 6 + len; continue }
 			let end = min(p + 6 + len, data.count)
@@ -133,7 +133,7 @@ nonisolated enum LegacyContainers {
 				if let v = ElementaryParams.mpeg2(video) { (t.width, t.height, t.pixFmt) = (v.width, v.height, v.pixFmt) }
 			} else if (0xC0...0xDF).contains(key), let b = audio[key] {
 				t.kind = .audio
-				let a = ElementaryParams.mpegAudio(b)
+				let a = MPEGAudioHeader.first(in: b)?.header
 				t.codec = a?.codec ?? "mp2"
 				t.channels = a?.channels
 			} else if (0x180...0x187).contains(key), let b = audio[key] {
@@ -172,21 +172,17 @@ nonisolated enum LegacyContainers {
 		if b[i] >> 6 == 2 {
 			guard i + 3 <= end else { return nil }
 			let payload = i + 3 + Int(b[i + 2])
-			let stamp = b[i + 1] & 0x80 != 0 && i + 8 <= end ? pts(b, i + 3) : nil
+			let stamp = b[i + 1] & 0x80 != 0 && i + 8 <= end ? Bitstream.timestamp(b, i + 3) : nil
 			return payload <= end ? (payload, stamp) : nil
 		}
 		while i < end, b[i] == 0xFF { i += 1 }
 		if i < end, b[i] & 0xC0 == 0x40 { i += 2 }
 		guard i < end else { return nil }
 		switch b[i] >> 4 {
-		case 2: return i + 5 <= end ? (i + 5, pts(b, i)) : nil
-		case 3: return i + 10 <= end ? (i + 10, pts(b, i)) : nil
+		case 2: return i + 5 <= end ? (i + 5, Bitstream.timestamp(b, i)) : nil
+		case 3: return i + 10 <= end ? (i + 10, Bitstream.timestamp(b, i)) : nil
 		default: return (i + 1, nil)
 		}
-	}
-
-	private static func pts(_ b: [UInt8], _ i: Int) -> Int {
-		Int(b[i] >> 1 & 7) << 30 | Int(b[i + 1]) << 22 | Int(b[i + 2] >> 1) << 15 | Int(b[i + 3]) << 7 | Int(b[i + 4] >> 1)
 	}
 
 	/// Length of one video frame in 90 kHz ticks, from the sequence header.
@@ -244,7 +240,7 @@ nonisolated enum LegacyContainers {
 		while c.pos + 24 <= end {
 			let guid = try c.take(16)
 			let n = Int(clamping: try c.le(8))
-			guard n >= 24, c.pos - 24 + n <= b.count else { break }
+			guard n >= 24, n <= b.count - c.pos + 24 else { break }
 			let next = c.pos - 24 + n
 			if guid == asfFileProps, n >= 24 + 80 {
 				try c.skip(16 + 8 + 8 + 8) // file id, size, creation date, packet count
@@ -287,7 +283,7 @@ nonisolated enum LegacyContainers {
 		let ms = duration100ns / 10_000 - preroll
 		if ms > 0 { file.durationMs = ms }
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
-		return file
+		return file.validated()
 	}
 
 	private static func utf16le(_ b: [UInt8]) -> String {

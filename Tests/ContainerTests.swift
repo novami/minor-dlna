@@ -360,7 +360,7 @@ final class ContainerTests: XCTestCase {
 		for name in ["xvid_b.avi", "xvid_qb.avi", "xvid_mq.avi", "divx_ac3.avi"] {
 			let path = samples.appending(path: name).path
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
-			XCTAssertTrue(MPEG4VideoDecoder.supports(path: path), name)
+			XCTAssertTrue(OwnDecoders.supports(codec: "mpeg4", path: path), name)
 			let reader = try MediaProbe.reader(path: path)
 			let v = try XCTUnwrap(reader.file.firstVideo)
 			let track = reader.file.tracks[v]
@@ -409,7 +409,7 @@ final class ContainerTests: XCTestCase {
 		for name in ["wmv3_main.mkv", "wmv3_main_b.mkv", "vc1_adv_b.mkv", "vc1_interlaced.mkv", "vc1_field.mkv", "vc1_field_b.mkv"] {
 			let path = samples.appending(path: name).path
 			try XCTSkipUnless(FileManager.default.fileExists(atPath: path), "no samples")
-			XCTAssertTrue(VC1VideoDecoder.supports(path: path), name)
+			XCTAssertTrue(OwnDecoders.supports(codec: "vc1", path: path), name)
 			let reader = try MediaProbe.reader(path: path)
 			let v = try XCTUnwrap(reader.file.firstVideo)
 			let track = reader.file.tracks[v]

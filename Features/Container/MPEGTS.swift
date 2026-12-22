@@ -75,7 +75,7 @@ nonisolated enum MPEGTS {
 			} else if let i = streams.firstIndex(where: { $0.pid == pid }), streams[i].payload.count < payloadLimit {
 				var es = Array(payload)
 				if pusi, es.count >= 9, es[0] == 0, es[1] == 0, es[2] == 1 {
-					if es[7] & 0x80 != 0, es.count >= 14 { streams[i].firstPTS = streams[i].firstPTS ?? pts(es, 9) }
+					if es[7] & 0x80 != 0, es.count >= 14 { streams[i].firstPTS = streams[i].firstPTS ?? Bitstream.timestamp(es, 9) }
 					let headerLen = 9 + Int(es[8])
 					es = headerLen <= es.count ? Array(es[headerLen...]) : []
 				}
@@ -116,10 +116,6 @@ nonisolated enum MPEGTS {
 		return file
 	}
 
-	private static func pts(_ b: [UInt8], _ i: Int) -> Int {
-		Int(b[i] >> 1 & 7) << 30 | Int(b[i + 1]) << 22 | Int(b[i + 2] >> 1) << 15 | Int(b[i + 3]) << 7 | Int(b[i + 4] >> 1)
-	}
-
 	/// Presentation timestamps found in the last megabytes of the file, per stream.
 	private static func lastTimestamps(_ src: ByteSource, _ lay: Layout, pids: Set<Int>) throws -> [Int: [Int]] {
 		let tail = Int64(min(src.size, 3 << 20))
@@ -135,7 +131,7 @@ nonisolated enum MPEGTS {
 			var q = p + 4
 			if b[p + 3] & 0x20 != 0 { q += 1 + Int(b[q]) }
 			if b[p + 3] & 0x10 != 0, q + 14 <= p + 188, b[q] == 0, b[q + 1] == 0, b[q + 2] == 1, b[q + 7] & 0x80 != 0 {
-				out[pid, default: []].append(pts(b, q + 9))
+				out[pid, default: []].append(Bitstream.timestamp(b, q + 9))
 			}
 		}
 		return out
@@ -193,13 +189,13 @@ nonisolated enum MPEGTS {
 		case 0x1B:
 			t.kind = .video
 			t.codec = "h264"
-			if let sps = ElementaryParams.nalUnits(s.payload, hevc: false, type: 7).first, let v = ElementaryParams.h264(sps: sps) {
+			if let sps = ElementaryParams.nalUnit(s.payload, hevc: false, type: 7), let v = ElementaryParams.h264(sps: sps)?.size {
 				(t.width, t.height, t.pixFmt) = (v.width, v.height, v.pixFmt)
 			}
 		case 0x24:
 			t.kind = .video
 			t.codec = "hevc"
-			if let sps = ElementaryParams.nalUnits(s.payload, hevc: true, type: 33).first, let v = ElementaryParams.hevc(sps: sps) {
+			if let sps = ElementaryParams.nalUnit(s.payload, hevc: true, type: 33), let v = ElementaryParams.hevc(sps: sps)?.size {
 				(t.width, t.height, t.pixFmt) = (v.width, v.height, v.pixFmt)
 			}
 		case 0xEA:
@@ -209,17 +205,17 @@ nonisolated enum MPEGTS {
 			if let v = VC1Decoder.sequenceHeader(in: [UInt8](s.payload)) { (t.width, t.height, t.codecPrivate) = (v.width, v.height, v.units) }
 		case 0x03, 0x04:
 			t.kind = .audio
-			let a = ElementaryParams.mpegAudio(s.payload)
+			let a = MPEGAudioHeader.first(in: s.payload)?.header
 			t.codec = a?.codec ?? "mp3"
 			t.channels = a?.channels
 		case 0x0F:
 			t.kind = .audio
 			t.codec = "aac"
-			t.channels = ElementaryParams.adtsChannels(s.payload)
+			t.channels = ADTSHeader.first(in: s.payload)?.channels
 		case 0x11:
 			t.kind = .audio
 			t.codec = "aac_latm"
-		case 0x81, 0xA1 where s.type == 0x81:
+		case 0x81:
 			t.kind = .audio
 			t.codec = "ac3"
 			t.channels = ElementaryParams.ac3Channels(s.payload, enhanced: false)

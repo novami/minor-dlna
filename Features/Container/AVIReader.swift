@@ -42,22 +42,19 @@ nonisolated enum AVIReader {
 		for c in chunks {
 			guard let t = byNumber[c.stream] else { continue }
 			let track = file.tracks[t]
-			let scale = track.defaultDuration.map { max($0 * Int64(track.timescale) / 1_000_000_000, 1) } ?? 1
-			var s = samples[t]
-			let dts = track.kind == .audio && track.sampleSize > 0 ? blocks[t] * scale : slots[t] * scale
+			let dts = MediaTime.steps(track.kind == .audio && track.sampleSize > 0 ? blocks[t] : slots[t], max(track.frameTicks, 1))
 			blocks[t] += Int64(c.size / max(track.sampleSize, 1))
 			slots[t] += 1
 			// An empty chunk is a dropped frame: it takes its time but gives no packet.
 			if c.size == 0 { continue }
 			if track.kind == .video {
 				let key = keyAt[c.offset] ?? isKeyframe(src, track.codec, c)
-				if !key { allSync[t] = false } else { sync[t].append(s.count) }
+				if !key { allSync[t] = false } else { sync[t].append(samples[t].count) }
 			}
-			s.offset.append(c.offset)
-			s.size.append(Int32(truncatingIfNeeded: c.size))
-			s.dts.append(dts)
-			s.cto.append(0)
-			samples[t] = s
+			samples[t].offset.append(c.offset)
+			samples[t].size.append(Int32(truncatingIfNeeded: c.size))
+			samples[t].dts.append(dts)
+			samples[t].cto.append(0)
 		}
 		for t in samples.indices where file.tracks[t].kind == .video && !allSync[t] { samples[t].sync = sync[t] }
 		return try SampleReader(src: src, file: file, samples: samples)
@@ -70,7 +67,7 @@ nonisolated enum AVIReader {
 		return ["dc", "db", "wb", "tx", "pc"].contains(kind) ? n : nil
 	}
 
-	private static func walk(_ src: ByteSource, from: Int64, to: Int64, _ out: inout [(stream: Int, key: Bool?, offset: Int64, size: Int)]) throws {
+	private static func walk(_ src: ByteSource, from: Int64, to: Int64, depth: Int = 0, _ out: inout [(stream: Int, key: Bool?, offset: Int64, size: Int)]) throws {
 		var p = from
 		var steps = 0
 		while p + 8 <= to, steps < 20_000_000 {
@@ -80,7 +77,8 @@ nonisolated enum AVIReader {
 			let size = Int64(Array(h[4..<8].reversed()).bigEndian)
 			if String(decoding: h[0..<4], as: UTF8.self) == "LIST", h.count == 12 {
 				// "rec " lists group chunks; their content is part of the movie.
-				try walk(src, from: p + 12, to: min(p + 8 + size, to), &out)
+				guard depth < 4 else { return }
+				try walk(src, from: p + 12, to: min(p + 8 + size, to), depth: depth + 1, &out)
 			} else if let n = stream(of: Array(h[0..<4])), p + 8 + size <= src.size {
 				out.append((n, nil, p + 8, Int(size)))
 			}
@@ -111,7 +109,7 @@ nonisolated enum AVIReader {
 			}
 			return codec != "mpeg4"
 		case "h264":
-			return !ElementaryParams.nalUnits(head, hevc: false, type: 5).isEmpty
+			return TSReader.isKeyframe(head, codec)
 		default:
 			return true
 		}

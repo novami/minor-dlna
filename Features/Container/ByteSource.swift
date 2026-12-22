@@ -54,6 +54,59 @@ nonisolated final class ByteSource: @unchecked Sendable {
 	}
 }
 
+/// Small reads that mostly go forward, served from a larger piece of the file kept in memory.
+nonisolated struct ReadWindow {
+	private let src: ByteSource
+	private let size: Int
+	private var bytes: [UInt8] = []
+	private var start: Int64 = 0
+
+	init(_ src: ByteSource, size: Int) {
+		self.src = src
+		self.size = size
+	}
+
+	/// Up to count bytes from offset; shorter at the end of the file.
+	mutating func read(_ offset: Int64, _ count: Int) throws -> [UInt8] {
+		if offset < start || offset - start > Int64(bytes.count - count) {
+			bytes = try src.read(offset, max(count, size))
+			start = offset
+		}
+		let from = Int(offset - start)
+		return Array(bytes[from..<min(from + count, bytes.count)])
+	}
+
+	/// Exactly count bytes or an error.
+	mutating func readExactly(_ offset: Int64, _ count: Int) throws -> [UInt8] {
+		let b = try read(offset, count)
+		guard b.count == count else { throw ContainerError.truncated }
+		return b
+	}
+}
+
+/// Packets made ahead of the call that asks for them, handed out in order.
+nonisolated struct PacketQueue {
+	private var packets: [Packet] = []
+	private var head = 0
+
+	mutating func pop() -> Packet? {
+		guard head < packets.count else {
+			removeAll()
+			return nil
+		}
+		defer { head += 1 }
+		return packets[head]
+	}
+
+	mutating func append(_ p: Packet) { packets.append(p) }
+	mutating func append(contentsOf p: [Packet]) { packets += p }
+
+	mutating func removeAll() {
+		packets.removeAll(keepingCapacity: true)
+		head = 0
+	}
+}
+
 /// Reads numbers and strings from a byte array; reading past the end throws instead of trapping.
 nonisolated struct Cursor {
 	let bytes: [UInt8]

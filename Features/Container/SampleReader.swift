@@ -19,16 +19,16 @@ nonisolated struct Samples {
 /// Packets of a file whose samples are listed in tables (MP4, AVI): read in the order of their decode times.
 nonisolated final class SampleReader: PacketSource, @unchecked Sendable {
 	let file: MediaFile
-	private let src: ByteSource
 	private var samples: [Samples]
 	private var cursor: [Int]
-	private var cache: [UInt8] = []
-	private var cacheStart: Int64 = 0
+	private var window: ReadWindow
 
 	init(src: ByteSource, file: MediaFile, samples: [Samples]) throws {
-		self.src = src
+		window = ReadWindow(src, size: 1 << 20)
 		self.file = file
 		self.samples = samples
+		// The table of sync samples may name some that do not exist.
+		for t in samples.indices { self.samples[t].sync = samples[t].sync?.filter { samples[t].offset.indices.contains($0) } }
 		cursor = Array(repeating: 0, count: samples.count)
 		guard samples.contains(where: { !$0.isEmpty }) else { throw ContainerError.invalid("no samples") }
 	}
@@ -40,22 +40,10 @@ nonisolated final class SampleReader: PacketSource, @unchecked Sendable {
 			let step = s.dts.count > 1 ? last - s.dts[s.dts.count - 2] : 0
 			return Double(last + step - s.shift) / Double(file.tracks[t].timescale)
 		}
-		return ends.max().map { Int($0 * 1000) }
+		return ends.max().map { Int(MediaTime.ticks($0, 1000)) }
 	}
 
 	// MARK: Reading
-
-	private func bytes(_ offset: Int64, _ count: Int) throws -> [UInt8] {
-		guard count >= 0, count <= ByteSource.maxRead else { throw ContainerError.invalid("sample too large") }
-		if offset >= cacheStart, offset + Int64(count) <= cacheStart + Int64(cache.count) {
-			let s = Int(offset - cacheStart)
-			return Array(cache[s..<s + count])
-		}
-		cache = try src.read(offset, max(count, 1 << 20))
-		cacheStart = offset
-		guard cache.count >= count else { throw ContainerError.truncated }
-		return Array(cache[0..<count])
-	}
 
 	func next() throws -> Packet? {
 		// The track whose next sample is due first.
@@ -68,7 +56,8 @@ nonisolated final class SampleReader: PacketSource, @unchecked Sendable {
 		let s = samples[t], i = cursor[t]
 		cursor[t] += 1
 		let next = i + 1 < s.count ? s.dts[i + 1] - s.dts[i] : (i > 0 ? s.dts[i] - s.dts[i - 1] : 0)
-		return Packet(track: t, data: try bytes(s.offset[i], Int(s.size[i])), pts: s.pts(i), dts: s.dts[i] - s.shift, duration: next, keyframe: s.isSync(i))
+		guard s.size[i] >= 0 else { throw ContainerError.invalid("sample size") }
+		return Packet(track: t, data: try window.readExactly(s.offset[i], Int(s.size[i])), pts: s.pts(i), dts: s.dts[i] - s.shift, duration: next, keyframe: s.isSync(i))
 	}
 
 	func seek(to seconds: Double) throws -> Double {
@@ -80,7 +69,7 @@ nonisolated final class SampleReader: PacketSource, @unchecked Sendable {
 		}
 		if let v = video, !samples[v].isEmpty {
 			let s = samples[v]
-			let target = Int64(seconds * Double(file.tracks[v].timescale))
+			let target = MediaTime.ticks(seconds, Double(file.tracks[v].timescale))
 			// Last sync sample presented at or before the time.
 			var key = 0
 			if let sync = s.sync {
@@ -92,7 +81,7 @@ nonisolated final class SampleReader: PacketSource, @unchecked Sendable {
 			cursor[v] = key
 		}
 		for (t, s) in samples.enumerated() where t != video {
-			let ticks = Int64(start * Double(file.tracks[t].timescale))
+			let ticks = MediaTime.ticks(start, Double(file.tracks[t].timescale))
 			cursor[t] = s.dts.indices.first { s.pts($0) >= ticks } ?? s.count
 		}
 		return start

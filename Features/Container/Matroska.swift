@@ -99,14 +99,14 @@ nonisolated enum Matroska {
 			   let fmt = VideoParams.vp9(frame: frame) { file.tracks[i].pixFmt = fmt }
 		}
 
-		var ms = duration.map { Int($0 * Double(scale) / 1_000_000) }
+		var ms = duration.map { Int(MediaTime.ticks($0, Double(scale) / 1_000_000)) }
 		if ms == nil || ms == 0 { ms = try lastCueTime(src, at: found[Element.cues], scale: scale) }
 		file.durationMs = ms.flatMap { $0 > 0 ? $0 : nil }
 		file.bitrate = MediaFile.bitrate(size: src.size, durationMs: file.durationMs)
 		let layout = Layout(segmentStart: start, segmentEnd: end, scale: scale, cues: found[Element.cues], firstCluster: found[Element.cluster])
 		let ticks = Int(max(1_000_000_000 / scale, 1))
 		for i in file.tracks.indices { file.tracks[i].timescale = ticks }
-		return (file, layout)
+		return (file.validated(), layout)
 	}
 
 	private static func seekEntries(_ b: [UInt8], base: Int64) -> [UInt32: Int64] {
@@ -117,7 +117,7 @@ nonisolated enum Matroska {
 			let body = Array(b[e.data])
 			for c in EBML.children(body) {
 				if c.id == 0x53AB { id = UInt32(truncatingIfNeeded: EBML.uint(body[c.data])) }
-				if c.id == 0x53AC { pos = Int64(clamping: EBML.uint(body[c.data])) }
+				if c.id == 0x53AC { pos = MediaTime.clamp(EBML.uint(body[c.data])) }
 			}
 			if let id, let pos, out[id] == nil { out[id] = base + pos }
 		}
@@ -160,7 +160,7 @@ nonisolated enum Matroska {
 				for x in EBML.children(a) {
 					if x.id == 0x9F { t.channels = Int(clamping: EBML.uint(a[x.data])) }
 					if x.id == 0x6264 { bitDepth = Int(clamping: EBML.uint(a[x.data])) }
-					if x.id == 0xB5, t.sampleRate == nil { t.sampleRate = EBML.float(a[x.data]).map { Int($0) } }
+					if x.id == 0xB5, t.sampleRate == nil { t.sampleRate = EBML.float(a[x.data]).map { Int(MediaTime.ticks($0, 1)) } }
 				}
 			default: break
 			}
@@ -243,7 +243,9 @@ nonisolated enum Matroska {
 		var p = 0
 		while let e = EBML.header(b, at: p) {
 			let start = p + e.length
-			let size = e.size.map { Int(clamping: $0) } ?? b.count - start
+			guard start < b.count else { return nil }
+			// Sizes have at most 56 bits, so the sums below cannot overflow.
+			let size = e.size.map { Int($0) } ?? b.count - start
 			if e.id == 0xA3 || e.id == 0xA1 || e.id == 0xA0 {
 				// A block group wraps its block; descend one level.
 				if e.id == 0xA0 { p = start; continue }
@@ -256,7 +258,7 @@ nonisolated enum Matroska {
 				let flags = try c.u8()
 				if number == track, flags & 0x06 == 0 { return try c.take(min(c.remaining, 64)) }
 			}
-			guard size >= 0, start + size <= b.count else { return nil }
+			guard start + size <= b.count else { return nil }
 			p = start + size
 		}
 		return nil
@@ -271,6 +273,6 @@ nonisolated enum Matroska {
 			let body = Array(b[point.data])
 			for c in EBML.children(body) where c.id == 0xB3 { last = max(last, EBML.uint(body[c.data])) }
 		}
-		return last == 0 ? nil : Int(last * scale / 1_000_000)
+		return last == 0 ? nil : Int(MediaTime.ticks(Double(last), Double(scale) / 1_000_000))
 	}
 }

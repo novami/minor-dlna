@@ -48,27 +48,8 @@ nonisolated enum VideoParams {
 		return depth > 8 ? base + String(depth) + "le" : base
 	}
 
-	/// From the SPS of an H.264 stream (without the NAL header byte).
-	static func h264(sps: [UInt8]) -> String {
-		guard sps.count > 3 else { return "yuv420p" }
-		var r = BitReader(nal: Array(sps.dropFirst()))
-		let profile = r.bits(8)
-		_ = r.bits(16) // constraint flags, level
-		_ = r.ue()
-		guard [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].contains(profile) else { return "yuv420p" }
-		let chroma = r.ue()
-		if chroma == 3 { _ = r.bits(1) }
-		let depth = r.ue() + 8
-		return pixFmt(chroma: min(chroma, 3), depth: min(max(depth, 8), 14))
-	}
-
 	/// From an avcC record.
-	static func avcC(_ b: [UInt8]) -> String? {
-		guard b.count > 8, b[0] == 1, b[5] & 0x1F >= 1 else { return nil }
-		let len = Int(b[6]) << 8 | Int(b[7])
-		guard 8 + len <= b.count, len > 1 else { return nil }
-		return h264(sps: Array(b[8..<8 + len]))
-	}
+	static func avcC(_ b: [UInt8]) -> String? { ElementaryParams.avcSPS(b).flatMap { ElementaryParams.h264(sps: $0)?.size?.pixFmt } }
 
 	/// From an hvcC record.
 	static func hvcC(_ b: [UInt8]) -> String? {
