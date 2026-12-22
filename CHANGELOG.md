@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - Folders, categories, years, genres, actors, seasons and artists show a collage of the posters, frames, photos or covers inside them, on the TV, on the web page and in the app.
 
