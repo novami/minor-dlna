@@ -72,6 +72,14 @@ final class MetadataTests: XCTestCase {
 		XCTAssertEqual(try cat.children(actor.id, start: 0, count: 0).objects.map(\.title), ["Pelíšky (1999)"])
 		XCTAssertEqual(try cat.metadata(actor.id).parentID, "Cmovies/actors")
 
+		// A folder's picture starts with the poster; every kind of container can be asked.
+		let poster = try store.reader.one("SELECT id FROM title_match WHERE poster = 1") { $0.int64(0) }
+		XCTAssertEqual(try cat.pictures("Cmovies").map(\.poster), [poster, nil])
+		XCTAssertEqual(try cat.pictures(actor.id).map(\.poster), [poster])
+		for id in ["Cmovies/recent", "Cmovies/years", "Cshows/shows", "Cphotos/dates", "Cphotos/py2024", "Cphotos/pm2024-12", "S1", "S1/2", "A1", "B1", "G1"] {
+			XCTAssertNoThrow(try cat.pictures(id), id)
+		}
+
 		// The poster file is gone (cache cleared): the title is looked up again and the TV gets no dead link meanwhile.
 		try meta.refetchMissingPosters()
 		XCTAssertTrue(try store.reader.one("SELECT poster, checked_at FROM title_match WHERE query = 'Cosy Dens|1999'") { [$0.int(0), $0.int(1)] } == [0, 0])

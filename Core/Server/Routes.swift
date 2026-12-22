@@ -72,6 +72,7 @@ nonisolated struct Routes: Sendable {
 			r.on(method, "/subs/:file") { req in subtitles(req) }
 			r.on(method, "/poster/:meta/:size") { req in poster(req) }
 			r.on(method, "/thumb/:item/:size") { req in await thumb(req) }
+			r.on(method, "/folder/:id/tn.jpg") { req in await folder(req) }
 		}
 		web.register(r)
 		return r
@@ -266,6 +267,24 @@ nonisolated struct Routes: Sendable {
 		      let obj = catalog.media(Substring(req.parameters["item"] ?? "")),
 		      let url = await thumbnails.get(obj, size) else { return HTTPResponse(status: .notFound) }
 		return jpeg(url, size, req)
+	}
+
+	/// A folder's collage. It changes with the library, so clients keep it only for a while.
+	private func folder(_ req: HTTPRequest) async -> HTTPResponse {
+		guard let size = RenditionSize.named("tn"), let id = FolderArt.id(req.parameters["id"] ?? ""),
+		      let pictures = try? catalog.pictures(id) else { return HTTPResponse(status: .notFound) }
+		var files: [URL] = []
+		for p in pictures where files.count < FolderArt.cells {
+			if let url = p.poster.flatMap({ meta?.posterFile($0, size.name) }), FileManager.default.fileExists(atPath: url.path) {
+				files.append(url)
+			} else if let obj = catalog.media(Substring(String(p.item))), let url = await thumbnails.get(obj, size) {
+				files.append(url)
+			}
+		}
+		guard let data = FolderArt.collage(files, size) else { return HTTPResponse(status: .notFound) }
+		var h: HTTPHeaders = [.contentType: "image/jpeg", .cacheControl: "max-age=600", .contentLength: String(data.count), .transferMode: "Interactive"]
+		if req.headers[.getContentFeatures] == "1" { h[.contentFeatures] = size.contentFeatures }
+		return HTTPResponse(status: .ok, headers: h, body: req.method == .head ? .empty : .data(data))
 	}
 
 	/// A cached rendition; the cache lives outside the libraries and is addressed by id only.
