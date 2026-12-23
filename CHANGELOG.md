@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.1
 
 - Fixed: the app no longer hangs on "installing and restarting" after it downloads an update.
 
