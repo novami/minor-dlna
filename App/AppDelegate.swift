@@ -27,13 +27,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 	}
 
 	/// Stops the server before the app quits: SSDP says goodbye and conversions end.
-	static var shutdown: (@MainActor () async -> Void)?
+	static var shutdown: (@Sendable () async -> Void)?
 
+	/// The updater quits from a main actor task. AppKit then waits for the reply inside that task, so the main queue
+	/// stands still: the shutdown must run off the main actor and the reply must come through the run loop.
 	func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
 		guard let shutdown = Self.shutdown else { return .terminateNow }
-		Task { @MainActor in
+		Task.detached {
 			await shutdown()
-			sender.reply(toApplicationShouldTerminate: true)
+			RunLoop.main.perform(inModes: [.common, .modalPanel]) {
+				MainActor.assumeIsolated { NSApp.reply(toApplicationShouldTerminate: true) }
+			}
+			CFRunLoopWakeUp(CFRunLoopGetMain())
 		}
 		return .terminateLater
 	}
