@@ -12,4 +12,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: novami/minor-swift-core/.github/workflows/test-pr.yml@1e41206eef71cec04dc2e488b1476cea5f371ca4 # main, after 0.2.0
+    uses: novami/minor-swift-core/.github/workflows/test-pr.yml@c82dc20861a96ecbebc0a31661351adc147bc939 # main, after 0.2.0
+    secrets:
+      TEST_PR_TOKEN: ${{ secrets.TEST_PR_TOKEN }}
