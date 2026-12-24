@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- An app in a folder that cannot be written to (such as /Applications on a managed Mac) updates into ~/Applications and asks for the password of an administrator only when that fails.
+- Security: An update that needs the password of an administrator is checked again right before it replaces the app. The old one comes back when the replacement fails, and the window no longer waits for the password.
+
 ## 1.4.1
 
 - Fixed: the app no longer hangs on "installing and restarting" after it downloads an update.
