@@ -211,12 +211,8 @@ private struct TVPicker: View {
 		let tv = model.tv
 		Menu {
 			ForEach(tv.devices) { d in
-				Button {
-					tv.selectedUDN = d.udn
-				} label: {
-					if d.udn == tv.selected?.udn { Image(systemName: "checkmark") }
-					Text(d.online ? d.name : "\(d.name) (nenalezena)")
-				}
+				// The system draws this checkmark, an image in a menu is hidden by macOS 27.
+				Toggle(d.online ? d.name : "\(d.name) (nenalezena)", isOn: Binding(get: { d.udn == tv.selected?.udn }, set: { _ in tv.selectedUDN = d.udn }))
 			}
 			if !tv.devices.isEmpty { Divider() }
 			Button(tv.searching ? "Hledám…" : "Hledat televize") { Task { await tv.search() } }.disabled(tv.searching)
@@ -224,8 +220,15 @@ private struct TVPicker: View {
 				Button("Zapnout \(d.name)") { Task { await tv.wake(d) } }
 			}
 		} label: {
-			Label(tv.selected?.name ?? "Televize", systemImage: "tv")
+			// The system would put its arrow right at the round edge.
+			HStack(spacing: 6) {
+				Image(systemName: "tv")
+				Text(tv.selected?.name ?? "Televize").lineLimit(1)
+				Image(systemName: "chevron.down").imageScale(.small).accessibilityHidden(true)
+			}
+			.padding(.horizontal, 8)
 		}
+		.menuIndicator(.hidden)
 		.help("Televize, na které se přehrává")
 	}
 }

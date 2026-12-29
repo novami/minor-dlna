@@ -156,18 +156,36 @@ nonisolated final class HTTPServer: Sendable {
 		}
 	}
 
-	/// Sends, giving up on a client that stopped reading.
+	/// Sends, giving up on a client that stopped reading or left. macOS 26 may leave a send to a closed connection waiting,
+	/// so nothing here depends on its end.
 	private func transmit(_ c: NetworkConnection<TCP>, _ data: Data, end: Bool = false) async throws {
-		let timeout = limits.send
-		try await withThrowingTaskGroup(of: Void.self) { group in
-			group.addTask { try await c.send(data, endOfStream: end) }
-			group.addTask {
-				try await Task.sleep(for: timeout)
-				throw HTTPServerError.stalled
+		let limit = limits.send
+		let (results, result) = AsyncThrowingStream<Void, any Error>.makeStream()
+		let sending = Task {
+			do {
+				try await c.send(data, endOfStream: end)
+				result.yield()
+			} catch {
+				result.finish(throwing: error)
 			}
-			defer { group.cancelAll() }
-			try await group.next()
 		}
+		let watching = Task {
+			let deadline = ContinuousClock.now + limit
+			while ContinuousClock.now < deadline {
+				try await Task.sleep(until: min(deadline, .now + .seconds(2)), clock: .continuous)
+				switch c.state {
+				case .failed, .cancelled: return result.finish(throwing: HTTPServerError.closed)
+				default: break
+				}
+			}
+			result.finish(throwing: HTTPServerError.stalled)
+		}
+		defer {
+			sending.cancel()
+			watching.cancel()
+		}
+		var iterator = results.makeAsyncIterator()
+		guard try await iterator.next() != nil else { throw CancellationError() }
 	}
 
 	// MARK: Response
