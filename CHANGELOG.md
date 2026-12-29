@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: the menu of TVs shows a checkmark at the chosen one on macOS 27, and the name of the TV does not end right at the edge of its button.
+
 ## 1.6.0
 
 - Started videos have a red bar at the bottom of their picture on the TV, as far as you have watched. TVs show no progress of network videos themselves.
