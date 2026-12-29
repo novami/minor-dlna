@@ -17,7 +17,7 @@ final class ProgressTests: XCTestCase {
 		static let mb = 1 << 20
 
 		func tracker() -> PlaybackTracker {
-			PlaybackTracker(now: { self.time.withLock { $0 } }, save: { _, position, stopped in
+			PlaybackTracker(now: { self.time.withLock { $0 } }, save: { _, _, position, stopped in
 				self.saved.withLock { $0.append(Saved(position: position.rounded(), stopped: stopped)) }
 			})
 		}

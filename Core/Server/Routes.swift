@@ -1,6 +1,5 @@
 import Foundation
 import ImageIO
-import Synchronization
 import UniformTypeIdentifiers
 
 /// The HTTP routes of one server configuration: UPnP, media files and the web.
@@ -37,8 +36,7 @@ nonisolated struct Routes: Sendable {
 			Task { await cds.notifyAll() }
 		}
 		contentChanged = changed
-		let followed = Mutex<PlaybackTracker?>(nil)
-		tracker = PlaybackTracker { video, position, stopped in
+		tracker = PlaybackTracker { tracker, video, position, stopped in
 			do {
 				try store.savePosition(path: video.path, positionMs: Int(position * 1000), durationMs: Int(video.duration * 1000))
 			} catch {
@@ -48,10 +46,9 @@ nonisolated struct Routes: Sendable {
 			guard stopped else { return }
 			Task {
 				try? await Task.sleep(for: .seconds(3))
-				if followed.withLock({ $0 })?.isActive(video) != true { changed() }
+				if !tracker.isActive(video) { changed() }
 			}
 		}
-		followed.withLock { [tracker] in $0 = tracker }
 		tv = TVController(store: store, catalog: catalog, port: config.port, profiles: profiles, transcode: true,
 		                  autoNext: config.autoNextEpisode, onProgress: changed)
 		cms = Eventer { [("SourceProtocolInfo", MediaFormat.sourceProtocolInfo), ("SinkProtocolInfo", ""), ("CurrentConnectionIDs", "0")] }
