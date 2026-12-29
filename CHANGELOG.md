@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: after an update the app works at once. The message about it shows in a window of its own that nothing waits for.
+
 ## 1.5.0
 
 - An app in a folder that cannot be written to (such as /Applications on a managed Mac) updates into ~/Applications and asks for the password of an administrator only when that fails.
