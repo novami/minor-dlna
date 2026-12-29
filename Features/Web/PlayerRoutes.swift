@@ -31,7 +31,7 @@ nonisolated extension WebRoutes {
 			return json(PlayInfo(id: o.id, title: o.title, kind: entry.kind.rawValue, art: entry.artPath?.replacingOccurrences(of: "/tn.jpg", with: "/sm.jpg"),
 			                     durationMs: o.durationMs ?? 0, positionMs: o.positionMs, watched: o.watched, direct: plan.isDirect,
 			                     subs: o.subtitle != nil, autoNext: await tv.playsNextEpisode,
-			                     src: plan.isDirect ? DIDL.mediaPath(o) : "/api/play/\(num)/stream.mp4",
+			                     src: plan.isDirect ? DIDL.mediaPath(o) + Routes.webMark : "/api/play/\(num)/stream.mp4",
 			                     next: catalog.nextEpisode(o.id).map { .init(id: $0.id, title: $0.title) }))
 		}
 		on(r, .get, "/api/play/:id/stream.mp4") { req in await streamMP4(req) }
@@ -119,7 +119,7 @@ nonisolated extension WebRoutes {
 	private func streamMP4(_ req: HTTPRequest) async -> HTTPResponse {
 		let q = req.query
 		guard let (o, path, plan) = playable(req.parameters["id"], hevc: q["hevc"] == "1") else { return HTTPResponse(status: .notFound) }
-		if plan.isDirect { return HTTPResponse(status: .found, headers: [.location: DIDL.mediaPath(o)]) }
+		if plan.isDirect { return HTTPResponse(status: .found, headers: [.location: DIDL.mediaPath(o) + Routes.webMark]) }
 		let start = seconds(q["t"].flatMap(Double.init))
 		let mime = plan.video == nil ? "audio/mp4" : "video/mp4"
 		// The app cuts the stream into fragments itself, copying or converting video and audio.

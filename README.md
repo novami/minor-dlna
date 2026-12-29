@@ -13,6 +13,7 @@ A media server for macOS written in Swift. Add folders with videos, photos and m
 - Web player: direct or HLS (Safari plays it natively, including seeking), with audio track and subtitle selection.
 - Czech titles, descriptions and posters from Wikidata and Wikipedia (can be turned off).
 - Play to TV, resume from the saved position, remote control.
+- Progress of started videos as a red bar in their pictures on the TV, also for videos started from its own menu.
 - Menu bar app (server status, web address, number of clients and conversions), with Library, Overview and Settings windows. Launch at login is optional (off by default) and the Mac does not sleep while streaming.
 
 ## Requirements

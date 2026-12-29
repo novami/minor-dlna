@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Started videos have a red bar at the bottom of their picture on the TV, as far as you have watched. TVs show no progress of network videos themselves.
+- The position is remembered also for videos started from the menu of the TV, so the app and the web page offer to continue there. It is estimated from what the TV downloads and can be a minute off after a pause.
+- The app never restarts by itself for an update. A new version is downloaded and verified in the background and installed when you quit, or at once with Restart and Update in the menu, which asks first while something plays. After 7 days without the update the menu bar icon gets a dot.
+
 ## 1.5.1
 
 - Fixed: after an update the app works at once. The message about it shows in a window of its own that nothing waits for.

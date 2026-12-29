@@ -135,6 +135,8 @@ nonisolated struct HTTPResponse: Sendable {
 	var status: HTTPStatus
 	var headers = HTTPHeaders()
 	var body = HTTPBody.empty
+	/// Follows a file or a stream on its way to the client.
+	var transfer: (any TransferObserver)?
 
 	init(status: HTTPStatus, headers: HTTPHeaders = [:], body: HTTPBody = .empty) {
 		self.status = status

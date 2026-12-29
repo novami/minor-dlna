@@ -36,7 +36,7 @@ nonisolated enum DIDL {
 				}
 				if let g = o.genre { b += "<upnp:genre>\(g.xmlEscaped)</upnp:genre>" }
 				if f.kind == .video, o.positionMs > 0 || o.watched {
-					// UPnP AV bookmark and play count; whether LG draws a progress bar from them is unverified.
+					// UPnP AV bookmark and play count. LG draws nothing from them, so the picture has a bar, see ProgressArt.
 					if o.positionMs > 0 { b += "<upnp:lastPlaybackPosition>\(duration(o.positionMs))</upnp:lastPlaybackPosition>" }
 					b += "<upnp:playbackCount>\(o.watched ? 1 : 0)</upnp:playbackCount>"
 				}
@@ -71,7 +71,8 @@ nonisolated enum DIDL {
 	static func posterPath(_ meta: Int64, _ size: String) -> String { "/poster/\(meta)/\(size).jpg" }
 
 	private static func art(_ o: CatalogObject, _ baseURL: String) -> String {
-		guard o.format?.kind != .image || o.poster != nil, let path = artPath(o) else { return "" }
+		guard o.format?.kind != .image || o.poster != nil, let picture = artPath(o) else { return "" }
+		let path = ProgressArt.path(o) ?? picture
 		return #"<upnp:albumArtURI dlna:profileID="JPEG_TN">\#((baseURL + path).xmlEscaped)</upnp:albumArtURI>"#
 	}
 

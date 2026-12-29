@@ -192,6 +192,7 @@ nonisolated final class HTTPServer: Sendable {
 			chunked = http11
 			if http11 { headers[HTTPHeaderName("Transfer-Encoding")] = "chunked" } else { headers[.connection] = "close" }
 		}
+		defer { response.transfer?.ended() } // also when the client is gone before the headers
 		var text = "HTTP/1.1 \(response.status.code) \(response.status.reason)\r\n"
 		for f in headers.fields { text += "\(f.name.name): \(Self.clean(f.value))\r\n" }
 		try await transmit(c, Data((text + "\r\n").utf8))
@@ -201,7 +202,7 @@ nonisolated final class HTTPServer: Sendable {
 		switch response.body {
 		case .empty: break
 		case let .data(d): try await transmit(c, d)
-		case let .file(path, offset, length): try await sendFile(c, path: path, offset: offset, length: length)
+		case let .file(path, offset, length): try await sendFile(c, path: path, offset: offset, length: length, transfer: response.transfer)
 		case let .stream(produce):
 			let writer = BodyWriter { data in
 				if chunked {
@@ -212,6 +213,7 @@ nonisolated final class HTTPServer: Sendable {
 				} else {
 					try await self.transmit(c, data)
 				}
+				response.transfer?.sent(data.count)
 			}
 			try await produce(writer)
 			if chunked { try await transmit(c, Data("0\r\n\r\n".utf8)) }
@@ -219,7 +221,7 @@ nonisolated final class HTTPServer: Sendable {
 		}
 	}
 
-	private func sendFile(_ c: NetworkConnection<TCP>, path: String, offset: Int64, length: Int64) async throws {
+	private func sendFile(_ c: NetworkConnection<TCP>, path: String, offset: Int64, length: Int64, transfer: (any TransferObserver)?) async throws {
 		guard length > 0 else { return }
 		let fh = try FileHandle(forReadingFrom: URL(filePath: path))
 		defer { try? fh.close() }
@@ -231,6 +233,7 @@ nonisolated final class HTTPServer: Sendable {
 			guard !chunk.isEmpty else { throw HTTPServerError.closed } // the file shrank
 			left -= Int64(chunk.count)
 			try await transmit(c, chunk)
+			transfer?.sent(chunk.count)
 		}
 	}
 
