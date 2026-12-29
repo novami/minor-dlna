@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.5.1
+
 - Fixed: after an update the app works at once. The message about it shows in a window of its own that nothing waits for.
 
 ## 1.5.0
