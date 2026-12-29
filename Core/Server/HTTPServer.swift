@@ -192,15 +192,13 @@ nonisolated final class HTTPServer: Sendable {
 			chunked = http11
 			if http11 { headers[HTTPHeaderName("Transfer-Encoding")] = "chunked" } else { headers[.connection] = "close" }
 		}
+		defer { response.transfer?.ended() } // also when the client is gone before the headers
 		var text = "HTTP/1.1 \(response.status.code) \(response.status.reason)\r\n"
 		for f in headers.fields { text += "\(f.name.name): \(Self.clean(f.value))\r\n" }
 		try await transmit(c, Data((text + "\r\n").utf8))
 		if headOnly { return }
 		let awake: SleepGuard.Hold? = if case .empty = response.body { nil } else if case .data = response.body { nil } else { SleepGuard.shared.hold() }
-		defer {
-			withExtendedLifetime(awake) {}
-			response.transfer?.ended()
-		}
+		defer { withExtendedLifetime(awake) {} }
 		switch response.body {
 		case .empty: break
 		case let .data(d): try await transmit(c, d)
