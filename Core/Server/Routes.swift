@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import Synchronization
 import UniformTypeIdentifiers
 
 /// The HTTP routes of one server configuration: UPnP, media files and the web.
@@ -19,6 +20,9 @@ nonisolated struct Routes: Sendable {
 	let tv: TVController
 	/// Tells the TVs that what they show of the library is out of date.
 	let contentChanged: @Sendable () -> Void
+	let tracker: PlaybackTracker
+	/// In the address of a file the web player plays, which tells its position itself.
+	static let webMark = "?web=1"
 
 	init(config: ServerConfig, store: Store, libraries: [IndexedLibrary], web access: WebAccess = WebAccess()) {
 		self.config = config
@@ -33,6 +37,21 @@ nonisolated struct Routes: Sendable {
 			Task { await cds.notifyAll() }
 		}
 		contentChanged = changed
+		let followed = Mutex<PlaybackTracker?>(nil)
+		tracker = PlaybackTracker { video, position, stopped in
+			do {
+				try store.savePosition(path: video.path, positionMs: Int(position * 1000), durationMs: Int(video.duration * 1000))
+			} catch {
+				AppLog.server.warning("save position: \(error, privacy: .public)")
+			}
+			// A seek ends a stream too, the TV reads its menu again only after the end.
+			guard stopped else { return }
+			Task {
+				try? await Task.sleep(for: .seconds(3))
+				if followed.withLock({ $0 })?.isActive(video) != true { changed() }
+			}
+		}
+		followed.withLock { [tracker] in $0 = tracker }
 		tv = TVController(store: store, catalog: catalog, port: config.port, profiles: profiles, transcode: true,
 		                  autoNext: config.autoNextEpisode, onProgress: changed)
 		cms = Eventer { [("SourceProtocolInfo", MediaFormat.sourceProtocolInfo), ("SinkProtocolInfo", ""), ("CurrentConnectionIDs", "0")] }
@@ -67,11 +86,12 @@ nonisolated struct Routes: Sendable {
 			return HTTPResponse(status: .ok, headers: [.contentType: "image/png"], body: .data(png))
 		}
 		for method in [HTTPMethod.get, .head] {
-			r.on(method, "/media/:token") { req in media(req) }
+			r.on(method, "/media/:token") { req in await media(req) }
 			r.on(method, "/transcode/:item/:file") { req in await transcode(req) }
 			r.on(method, "/subs/:file") { req in subtitles(req) }
 			r.on(method, "/poster/:meta/:size") { req in poster(req) }
 			r.on(method, "/thumb/:item/:size") { req in await thumb(req) }
+			r.on(method, "/progress/:item/:step") { req in await progress(req) }
 			r.on(method, "/folder/:id/tn.jpg") { req in await folder(req) }
 		}
 		web.register(r)
@@ -84,6 +104,7 @@ nonisolated struct Routes: Sendable {
 	struct Client {
 		var baseURL: String
 		var profile: Profile?
+		var ip: String
 	}
 
 	private typealias Action = @Sendable (SOAP.Call, Client) throws(UPnPError) -> KeyValuePairs<String, String>
@@ -92,7 +113,7 @@ nonisolated struct Routes: Sendable {
 		let baseURL = "http://" + (req.authority ?? "localhost:\(config.port)")
 		// Older Sony TVs name themselves only in X-AV-Client-Info.
 		let ident = (req.headers[.userAgent] ?? "") + " " + (req.headers[.avClientInfo] ?? "")
-		return Client(baseURL: baseURL, profile: profiles.profile(ip: req.remoteIP, ident: ident))
+		return Client(baseURL: baseURL, profile: profiles.profile(ip: req.remoteIP, ident: ident), ip: req.remoteIP)
 	}
 
 	private func control(_ req: HTTPRequest, serviceType: String, handler: Action) -> HTTPResponse {
@@ -133,6 +154,7 @@ nonisolated struct Routes: Sendable {
 			guard let sec = Int(call.args["PosSecond"]?.trimmingCharacters(in: .whitespaces) ?? ""), (0...1_000_000).contains(sec),
 			      let id = call.args["ObjectID"], id.first == "I" else { throw .invalidArgs }
 			guard let path = catalog.media(id.dropFirst())?.indexPath else { throw .noSuchObject }
+			tracker.ignore(client: client.ip)
 			try? store.savePosition(path: path, positionMs: sec * 1000, durationMs: 0)
 			return [:]
 		default: throw .invalidAction
@@ -169,7 +191,7 @@ nonisolated struct Routes: Sendable {
 	// MARK: Media
 
 	/// Originals are served with Range, so TVs can seek; the catalog only hands out files inside the libraries.
-	private func media(_ req: HTTPRequest) -> HTTPResponse {
+	private func media(_ req: HTTPRequest) async -> HTTPResponse {
 		guard let obj = catalog.media(Substring(req.parameters["token"] ?? "")), let path = obj.path, let format = obj.format else {
 			return HTTPResponse(status: .notFound)
 		}
@@ -195,7 +217,19 @@ nonisolated struct Routes: Sendable {
 		h[.contentLength] = String(length)
 		if req.method == .head || length == 0 { return HTTPResponse(status: status, headers: h) }
 		AppLog.server.info("stream \(obj.title, privacy: .private) range \(req.headers[.range] ?? "-", privacy: .public)")
-		return HTTPResponse(status: status, headers: h, body: .file(path: path, offset: range.lowerBound, length: length))
+		var response = HTTPResponse(status: status, headers: h, body: .file(path: path, offset: range.lowerBound, length: length))
+		if let video = await followed(obj, req) {
+			let perByte = video.duration / Double(obj.size)
+			response.transfer = tracker.begin(video, from: Double(range.lowerBound) * perByte, secondsPerByte: perByte)
+		}
+		return response
+	}
+
+	/// A video the TV plays from its own menu. What is sent to it from here and the web player tell their position.
+	private func followed(_ o: CatalogObject, _ req: HTTPRequest) async -> PlaybackTracker.Video? {
+		guard o.format?.kind == .video, let d = o.durationMs, d > 0, let path = o.indexPath, req.query["web"] == nil,
+		      !(await tv.isPlaying(path, on: req.remoteIP)) else { return nil }
+		return .init(client: req.remoteIP, path: path, duration: Double(d) / 1000)
 	}
 
 	/// Announces external subtitles to the TV player.
@@ -249,9 +283,11 @@ nonisolated struct Routes: Sendable {
 			return HTTPResponse.text("Všechny převody jsou obsazené, zkuste to za chvíli.", status: .serviceUnavailable)
 		}
 		let session = TranscodeSession(title: obj.title, client: req.remoteIP, plan: plan.key)
-		return HTTPResponse(status: .ok, headers: h, body: .stream { [transcoder] writer in
+		var response = HTTPResponse(status: .ok, headers: h, body: .stream { [transcoder] writer in
 			try await transcoder.stream(native: native, session: session, lease: lease, to: writer)
 		})
+		if let video = await followed(obj, req) { response.transfer = tracker.begin(video, from: start, secondsPerByte: nil) }
+		return response
 	}
 
 	private func poster(_ req: HTTPRequest) -> HTTPResponse {
@@ -269,6 +305,16 @@ nonisolated struct Routes: Sendable {
 		return jpeg(url, size, req)
 	}
 
+	/// The poster or the frame of a started video with a bar.
+	private func progress(_ req: HTTPRequest) async -> HTTPResponse {
+		guard let size = RenditionSize.named("tn"), let step = ProgressArt.step(req.parameters["step"] ?? ""),
+		      let obj = catalog.media(Substring(req.parameters["item"] ?? "")) else { return HTTPResponse(status: .notFound) }
+		var picture = obj.poster.flatMap { meta?.posterFile($0, size.name) }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+		if picture == nil { picture = await thumbnails.get(obj, size) }
+		guard let picture, let data = ProgressArt.draw(picture, step: step) else { return HTTPResponse(status: .notFound) }
+		return drawn(data, size, req, maxAge: 86400)
+	}
+
 	/// A folder's collage. It changes with the library, so clients keep it only for a while.
 	private func folder(_ req: HTTPRequest) async -> HTTPResponse {
 		guard let size = RenditionSize.named("tn"), let id = FolderArt.id(req.parameters["id"] ?? ""),
@@ -282,7 +328,11 @@ nonisolated struct Routes: Sendable {
 			}
 		}
 		guard let data = FolderArt.collage(files, size) else { return HTTPResponse(status: .notFound) }
-		var h: HTTPHeaders = [.contentType: "image/jpeg", .cacheControl: "max-age=600", .contentLength: String(data.count), .transferMode: "Interactive"]
+		return drawn(data, size, req, maxAge: 600)
+	}
+
+	private func drawn(_ data: Data, _ size: RenditionSize, _ req: HTTPRequest, maxAge: Int) -> HTTPResponse {
+		var h: HTTPHeaders = [.contentType: "image/jpeg", .cacheControl: "max-age=\(maxAge)", .contentLength: String(data.count), .transferMode: "Interactive"]
 		if req.headers[.getContentFeatures] == "1" { h[.contentFeatures] = size.contentFeatures }
 		return HTTPResponse(status: .ok, headers: h, body: req.method == .head ? .empty : .data(data))
 	}

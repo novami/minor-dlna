@@ -197,11 +197,14 @@ nonisolated final class HTTPServer: Sendable {
 		try await transmit(c, Data((text + "\r\n").utf8))
 		if headOnly { return }
 		let awake: SleepGuard.Hold? = if case .empty = response.body { nil } else if case .data = response.body { nil } else { SleepGuard.shared.hold() }
-		defer { withExtendedLifetime(awake) {} }
+		defer {
+			withExtendedLifetime(awake) {}
+			response.transfer?.ended()
+		}
 		switch response.body {
 		case .empty: break
 		case let .data(d): try await transmit(c, d)
-		case let .file(path, offset, length): try await sendFile(c, path: path, offset: offset, length: length)
+		case let .file(path, offset, length): try await sendFile(c, path: path, offset: offset, length: length, transfer: response.transfer)
 		case let .stream(produce):
 			let writer = BodyWriter { data in
 				if chunked {
@@ -212,6 +215,7 @@ nonisolated final class HTTPServer: Sendable {
 				} else {
 					try await self.transmit(c, data)
 				}
+				response.transfer?.sent(data.count)
 			}
 			try await produce(writer)
 			if chunked { try await transmit(c, Data("0\r\n\r\n".utf8)) }
@@ -219,7 +223,7 @@ nonisolated final class HTTPServer: Sendable {
 		}
 	}
 
-	private func sendFile(_ c: NetworkConnection<TCP>, path: String, offset: Int64, length: Int64) async throws {
+	private func sendFile(_ c: NetworkConnection<TCP>, path: String, offset: Int64, length: Int64, transfer: (any TransferObserver)?) async throws {
 		guard length > 0 else { return }
 		let fh = try FileHandle(forReadingFrom: URL(filePath: path))
 		defer { try? fh.close() }
@@ -231,6 +235,7 @@ nonisolated final class HTTPServer: Sendable {
 			guard !chunk.isEmpty else { throw HTTPServerError.closed } // the file shrank
 			left -= Int64(chunk.count)
 			try await transmit(c, chunk)
+			transfer?.sent(chunk.count)
 		}
 	}
 

@@ -163,6 +163,9 @@ actor TVController: BackgroundService {
 
 	/// Starts item id on the TV, from fromMs when positive. Returns at once;
 	/// waking the TV and loading show up in status().
+	/// The item was sent to that TV from here, its position is then read from the TV.
+	func isPlaying(_ path: String, on ip: String) -> Bool { session?.item.indexPath == path && session?.dev.ip == ip }
+
 	func play(udn: String, id: String, fromMs: Int) throws {
 		guard let item = try? catalog.metadata(id), !item.isContainer, let kind = item.format?.kind, kind == .video || kind == .audio else {
 			throw TVError("Tuto položku nelze přehrát na TV.")
