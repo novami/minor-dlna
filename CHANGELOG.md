@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-- Fixed: the menu of TVs shows a checkmark at the chosen one on macOS 27, and the name of the TV does not end right at the edge of its button.
-
 ## 1.6.0
 
 - Started videos have a red bar at the bottom of their picture on the TV, as far as you have watched. TVs show no progress of network videos themselves.
 - The position is remembered also for videos started from the menu of the TV, so the app and the web page offer to continue there. It is estimated from what the TV downloads and can be a minute off after a pause.
 - The app never restarts by itself for an update. A new version is downloaded and verified in the background and installed when you quit, or at once with Restart and Update in the menu, which asks first while something plays. After 7 days without the update the menu bar icon gets a dot.
+- Fixed: the menu of TVs shows a checkmark at the chosen one on macOS 27, and the name of the TV does not end right at the edge of its button.
+- Fixed: a TV that leaves in the middle of a video no longer keeps the Mac awake on macOS 26.
 
 ## 1.5.1
 

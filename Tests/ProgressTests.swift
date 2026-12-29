@@ -98,13 +98,16 @@ final class ProgressTests: XCTestCase {
 			r.transfer = seen
 			return r
 		}
-		let (port, stop) = try await serve(router)
+		// macOS 26 may not say that the client has left, then the limit ends the transfer.
+		let (port, stop) = try await serve(router, limits: .init(send: .seconds(4)))
 		defer { stop() }
 		let fd = connectLoopback(port, send: "GET /f HTTP/1.1\r\nHost: localhost\r\n\r\n")
 		for _ in 0..<100 where seen.bytes.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(20)) }
 		XCTAssertEqual(seen.ends.withLock { $0 }, 0)
 		close(fd)
-		for _ in 0..<250 where seen.ends.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+		let left = ContinuousClock.now
+		while seen.ends.withLock({ $0 }) == 0, ContinuousClock.now - left < .seconds(15) { try await Task.sleep(for: .milliseconds(20)) }
+		print("the transfer ended after", ContinuousClock.now - left)
 		XCTAssertEqual(seen.ends.withLock { $0 }, 1)
 		XCTAssertTrue((1..<(64 << 20)).contains(seen.bytes.withLock { $0 }))
 	}
