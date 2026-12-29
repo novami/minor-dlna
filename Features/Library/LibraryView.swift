@@ -223,7 +223,7 @@ private struct TVPicker: View {
 			// The system would put its arrow right at the round edge.
 			HStack(spacing: 6) {
 				Image(systemName: "tv")
-				Text(tv.selected?.name ?? "Televize")
+				Text(tv.selected?.name ?? "Televize").lineLimit(1)
 				Image(systemName: "chevron.down").imageScale(.small).accessibilityHidden(true)
 			}
 			.padding(.horizontal, 8)
