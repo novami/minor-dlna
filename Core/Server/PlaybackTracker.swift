@@ -60,10 +60,10 @@ nonisolated final class PlaybackTracker: Sendable {
 	private let state = Mutex(State())
 	private let now: @Sendable () -> Double
 	/// Path, position and duration in seconds, and whether the playback stopped.
-	private let save: @Sendable (Video, Double, Bool) -> Void
+	private let save: @Sendable (PlaybackTracker, Video, Double, Bool) -> Void
 
 	init(now: @escaping @Sendable () -> Double = { ProcessInfo.processInfo.systemUptime },
-	     save: @escaping @Sendable (Video, Double, Bool) -> Void) {
+	     save: @escaping @Sendable (PlaybackTracker, Video, Double, Bool) -> Void) {
 		self.now = now
 		self.save = save
 	}
@@ -114,7 +114,7 @@ nonisolated final class PlaybackTracker: Sendable {
 			v.saved = t
 			return min(stream.position, video.duration)
 		}
-		if let position { save(video, position, ended) }
+		if let position { save(self, video, position, ended) }
 	}
 
 	private struct Observer: TransferObserver {
