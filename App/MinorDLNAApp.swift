@@ -15,11 +15,11 @@ struct MinorDLNAApp: App {
 		// Not from the window: the app is a menu bar agent and the window may never open.
 		model.updater.presentNotices(labels: UpdateNoticeLabels(
 			installedTitle: "Aplikace byla aktualizována",
-			installedText: { "MinorDLNA se aktualizovala z verze \($0) na \($1) a znovu se spustila." },
+			installedText: { "MinorDLNA se aktualizovala z verze \($0) na \($1)." },
 			failedTitle: "Aktualizace se nezdařila",
 			failedText: { version, reason in
 				reason.map { "Verzi \(version) se nepodařilo nainstalovat. \($0)" }
-					?? "Aplikace se znovu spustila, ale verze \(version) se nenainstalovala."
+					?? "Verze \(version) se nenainstalovala, dál běží předchozí."
 			},
 			whatsNew: "Co je nového",
 			releasePage: "Otevřít stránku vydání"
@@ -31,8 +31,14 @@ struct MinorDLNAApp: App {
 	}
 
 	var body: some Scene {
-		MenuBarExtra("MinorDLNA", systemImage: "play.tv") {
+		MenuBarExtra {
 			MenuContent().environment(model)
+		} label: {
+			if model.updater.waiting?.isOverdue == true {
+				Image(nsImage: MenuBarIcon.withDot).accessibilityLabel("MinorDLNA, čeká aktualizace")
+			} else {
+				Label("MinorDLNA", systemImage: "play.tv")
+			}
 		}
 		Window("MinorDLNA", id: "main") {
 			MainView().environment(model)
@@ -58,8 +64,14 @@ private struct MenuContent: View {
 		@Bindable var model = model
 		Text(model.settings.name)
 		Text(model.statusText)
-		if case let .available(version, _) = model.updater.state {
-			Button("Nainstalovat verzi \(String(describing: version))") { Task { await model.updater.installUpdate() } }
+		if let waiting = model.updater.waiting {
+			Divider()
+			Text(waiting.isOverdue
+				? "MinorDLNA \(waiting.version.description) čeká na instalaci už \(waiting.days) dní"
+				: "MinorDLNA \(waiting.version.description) je připravená")
+			if waiting.installsOnQuit { Text("Nainstaluje se při ukončení aplikace") }
+			Button("Restartovat a aktualizovat") { Task { await model.updater.restartAndUpdate() } }
+			if let page = waiting.page { Button("Co je nového") { NSWorkspace.shared.open(page) } }
 		}
 		if let st = model.tv.status, st.state != .stopped {
 			Divider()

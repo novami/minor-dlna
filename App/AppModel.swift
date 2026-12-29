@@ -42,8 +42,17 @@ final class AppModel {
 
 	init() {
 		tv = TVModel(server: server)
-		// A restart for an update would cut the stream.
-		updater.canInstallNow = { SleepGuard.shared.active == 0 }
+		// A restart for an update cuts the stream.
+		updater.confirmRestart = {
+			guard SleepGuard.shared.active > 0 else { return true }
+			let alert = NSAlert()
+			alert.messageText = "Restartovat MinorDLNA a aktualizovat?"
+			alert.informativeText = "Restart přeruší běžící přehrávání."
+			alert.addButton(withTitle: "Restartovat a aktualizovat")
+			alert.addButton(withTitle: "Zrušit")
+			NSApp.activate()
+			return alert.runModal() == .alertFirstButtonReturn
+		}
 		AppDelegate.shutdown = { [server] in await server.stop() }
 		do {
 			settings = try SettingsStore.load()

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The app never restarts by itself for an update. A new version is downloaded and verified in the background and installed when you quit, or at once with Restart and Update in the menu, which asks first while something plays. After 7 days without the update the menu bar icon gets a dot.
 - Fixed: after an update the app works at once. The message about it shows in a window of its own that nothing waits for.
 
 ## 1.5.0
