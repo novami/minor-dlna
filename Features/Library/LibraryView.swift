@@ -1,4 +1,5 @@
 import AppKit
+import MinorUI
 import SwiftUI
 
 /// The main window: the overview and each library in the sidebar, search, the TV to play on and its remote control.
@@ -27,6 +28,7 @@ struct MainView: View {
 					ForEach(categories) { Label($0.title, systemImage: "folder").tag(Page.library($0.id)) }
 				}
 			}
+			.sidebarLine()
 			.navigationSplitViewColumnWidth(min: 160, ideal: 190)
 		} detail: {
 			Group {
@@ -65,6 +67,20 @@ struct MainView: View {
 				if found != categories { categories = found }
 				try? await Task.sleep(for: .seconds(3))
 			}
+		}
+	}
+}
+
+private extension View {
+	/// The line between the sidebar and the content, the same in all Minor apps. The sidebar of macOS 26 floats and has none.
+	@ViewBuilder
+	func sidebarLine() -> some View {
+		if #available(macOS 27, *) {
+			overlay(alignment: .trailing) {
+				Color(nsColor: MinorStyle.divider).frame(width: 1).ignoresSafeArea().allowsHitTesting(false)
+			}
+		} else {
+			self
 		}
 	}
 }
@@ -143,7 +159,7 @@ private struct EntryRow: View {
 					}
 					if let n = entry.childCount, entry.kind == .folder { Text(czech(n, "položka", "položky", "položek")) }
 				}
-				.font(.caption)
+				.font(.subheadline)
 				.foregroundStyle(.secondary)
 			}
 			Spacer()
@@ -191,7 +207,7 @@ private struct Art: View {
 			Image(systemName: Self.symbol(kind)).font(.title3).foregroundStyle(.secondary)
 		}
 		.frame(width: 44, height: 44)
-		.clipShape(RoundedRectangle(cornerRadius: 4))
+		.clipShape(RoundedRectangle(cornerRadius: 6))
 	}
 
 	static func symbol(_ k: BrowseEntry.Kind) -> String {
@@ -249,7 +265,7 @@ private struct RemoteBar: View {
 			HStack {
 				VStack(alignment: .leading) {
 					Text(status.title).font(.headline).lineLimit(1)
-					Text("\(status.tv) · \(Self.stateText(status))").font(.caption).foregroundStyle(status.error == nil ? .secondary : Color.orange)
+					Text("\(status.tv) · \(Self.stateText(status))").font(.subheadline).foregroundStyle(status.error == nil ? .secondary : Color.orange)
 				}
 				Spacer()
 				if status.state != .stopped {

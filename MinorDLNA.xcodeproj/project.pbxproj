@@ -10,6 +10,7 @@
 		AA0000000000000000000101 /* MinorLog in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000201 /* MinorLog */; };
 		AA0000000000000000000102 /* MinorKeychain in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000202 /* MinorKeychain */; };
 		AA0000000000000000000103 /* MinorUpdater in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000203 /* MinorUpdater */; };
+		AA0000000000000000000104 /* MinorUI in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000000000000000000204 /* MinorUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -52,6 +53,7 @@
 				AA0000000000000000000101 /* MinorLog in Frameworks */,
 				AA0000000000000000000102 /* MinorKeychain in Frameworks */,
 				AA0000000000000000000103 /* MinorUpdater in Frameworks */,
+				AA0000000000000000000104 /* MinorUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -127,6 +129,7 @@
 				AA0000000000000000000201 /* MinorLog */,
 				AA0000000000000000000202 /* MinorKeychain */,
 				AA0000000000000000000203 /* MinorUpdater */,
+				AA0000000000000000000204 /* MinorUI */,
 			);
 			productName = MinorDLNA;
 			productReference = AA0000000000000000000501 /* MinorDLNA.app */;
@@ -338,6 +341,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA0000000000000000000E01 /* XCRemoteSwiftPackageReference "MinorSwiftCore" */;
 			productName = MinorUpdater;
+		};
+		AA0000000000000000000204 /* MinorUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000000000000000000E01 /* XCRemoteSwiftPackageReference "MinorSwiftCore" */;
+			productName = MinorUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

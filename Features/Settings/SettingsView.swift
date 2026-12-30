@@ -147,7 +147,7 @@ struct TranscodeTab: View {
 							.monospacedDigit()
 							.frame(minWidth: 32)
 							.padding(.vertical, 3)
-							.background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+							.background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
 						Stepper("", value: $model.settings.transcode.maxSessions, in: TranscodeSettings.sessionRange)
 							.labelsHidden()
 					}

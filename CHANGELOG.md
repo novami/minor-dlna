@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The line beside the sidebar is easier to see, pictures have rounder corners and the text below the names is larger.
+
 ## 1.6.0
 
 - Started videos have a red bar at the bottom of their picture on the TV, as far as you have watched. TVs show no progress of network videos themselves.

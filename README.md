@@ -56,7 +56,7 @@ Assets/        app icon source (icon.svg)
 Tests/         XCTest
 ```
 
-Dependencies: only [minor-swift-core](https://github.com/novami/minor-swift-core) (`MinorLog`, `MinorKeychain`, `MinorUpdater`). Media is read, remuxed and converted by the app itself with the system codecs (AudioToolbox, VideoToolbox).
+Dependencies: only [minor-swift-core](https://github.com/novami/minor-swift-core) (`MinorLog`, `MinorKeychain`, `MinorUpdater`, `MinorUI`). Media is read, remuxed and converted by the app itself with the system codecs (AudioToolbox, VideoToolbox).
 
 ## Network and security
 
