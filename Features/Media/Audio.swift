@@ -2,7 +2,13 @@ import Foundation
 
 /// Music metadata: the folder layout "Artist/Album/01 Title.ext" first, tags from the file override it once probed.
 nonisolated enum AudioMeta {
+	/// Stored in the index as it is, `displayed` translates it.
 	static let unknownArtist = "Neznámý interpret"
+
+	static func displayed(artist: String) -> String {
+		artist == unknownArtist ? String(localized: "Unknown Artist") : artist
+	}
+
 	// swiftlint:disable:next force_try
 	private static let trackPrefix = try! NSRegularExpression(pattern: #"^(\d{1,3})[ ._-]+(.+)$"#)
 

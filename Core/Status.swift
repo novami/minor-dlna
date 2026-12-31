@@ -58,8 +58,8 @@ nonisolated struct ProfileOption: Sendable, Hashable, Identifiable {
 		ProfileOption(id: "hisense", label: "Hisense (VIDAA)"),
 		ProfileOption(id: "android", label: "Android TV / Google TV (TCL, Philips, Xiaomi…)"),
 		ProfileOption(id: "roku", label: "Roku TV (TCL, Hisense…)"),
-		ProfileOption(id: "tv", label: "Jiná televize (bezpečné formáty)"),
-		ProfileOption(id: Profile.generic.name, label: "Beze změny (počítač, přehrávač)"),
+		ProfileOption(id: "tv", label: String(localized: "Other TV (safe formats)")),
+		ProfileOption(id: Profile.generic.name, label: String(localized: "Unchanged (computer, player)")),
 	]
 
 	static func label(_ id: String) -> String { all.first { $0.id == id }?.label ?? id }

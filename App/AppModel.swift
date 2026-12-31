@@ -46,10 +46,10 @@ final class AppModel {
 		updater.confirmRestart = {
 			guard SleepGuard.shared.active > 0 else { return true }
 			let alert = NSAlert()
-			alert.messageText = "Restartovat MinorDLNA a aktualizovat?"
-			alert.informativeText = "Restart přeruší běžící přehrávání."
-			alert.addButton(withTitle: "Restartovat a aktualizovat")
-			alert.addButton(withTitle: "Zrušit")
+			alert.messageText = String(localized: "Restart MinorDLNA to update it?")
+			alert.informativeText = String(localized: "The restart will stop what is playing now.")
+			alert.addButton(withTitle: String(localized: "Restart and Update"))
+			alert.addButton(withTitle: String(localized: "Cancel"))
 			NSApp.activate()
 			return alert.runModal() == .alertFirstButtonReturn
 		}
@@ -65,7 +65,7 @@ final class AppModel {
 			try? FileManager.default.moveItem(at: url, to: bad)
 			AppLog.settings.error("settings unreadable, moved to \(bad.path, privacy: .private): \(error, privacy: .public)")
 			settings = Settings()
-			self.error = "Nastavení nešlo načíst, začíná se znovu. Původní soubor: \(bad.path)"
+			self.error = String(localized: "The settings could not be read, starting with new ones. The original file: \(bad.path)")
 		}
 		settings.libraries = LibraryBookmarks.refresh(settings.libraries)
 		save() // persists the generated UUID and name on first launch
@@ -104,7 +104,7 @@ final class AppModel {
 		do {
 			try await server.clearCache()
 		} catch {
-			self.error = "Mezipaměť nešlo smazat: \(error.localizedDescription)"
+			self.error = String(localized: "The cache could not be cleared: \(error.localizedDescription)")
 		}
 		await refreshCacheSize()
 	}
@@ -116,7 +116,7 @@ final class AppModel {
 			try PasswordVault.save(hash)
 			settings.remote.passwordHash = hash
 		} catch {
-			self.error = "Heslo se nepodařilo uložit do Klíčenky: \(error.localizedDescription)"
+			self.error = String(localized: "The password could not be saved to the Keychain: \(error.localizedDescription)")
 		}
 	}
 
@@ -151,7 +151,7 @@ final class AppModel {
 	}
 
 	func rematchMetadata(_ id: Int64) async {
-		do { try await server.metadataRematch(id) } catch { self.error = "Nešlo znovu vyhledat: \(error.localizedDescription)" }
+		do { try await server.metadataRematch(id) } catch { self.error = String(localized: "Could not look it up again: \(error.localizedDescription)") }
 		await refreshMetadata()
 	}
 
@@ -179,11 +179,12 @@ final class AppModel {
 
 	var statusText: String {
 		switch serverState {
-		case .stopped: "Server nespuštěn"
-		case .starting: "Server se spouští…"
+		case .stopped: return String(localized: "The server is not running")
+		case .starting: return String(localized: "The server is starting…")
 		case let .running(port, addresses):
-			addresses.isEmpty ? "Server běží, ale není připojen k síti" : "Server běží na \(addresses.map { "\($0):\(port)" }.joined(separator: ", "))"
-		case let .failed(message): message
+			if addresses.isEmpty { return String(localized: "The server runs but is not connected to a network") }
+			return String(localized: "The server runs at \(addresses.map { "\($0):\(port)" }.joined(separator: ", "))")
+		case let .failed(message): return message
 		}
 	}
 
@@ -192,7 +193,7 @@ final class AppModel {
 			try SettingsStore.save(settings)
 		} catch {
 			AppLog.settings.error("save failed: \(error, privacy: .public)")
-			self.error = "Nastavení se nepodařilo uložit: \(error.localizedDescription)"
+			self.error = String(localized: "The settings could not be saved: \(error.localizedDescription)")
 		}
 	}
 
@@ -205,7 +206,7 @@ final class AppModel {
 			do {
 				if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
 			} catch {
-				self.error = "Spouštění při přihlášení nešlo změnit: \(error.localizedDescription)"
+				self.error = String(localized: "Opening at login could not be changed: \(error.localizedDescription)")
 			}
 			withMutation(keyPath: \.launchAtLoginToken) { launchAtLoginToken += 1 }
 		}

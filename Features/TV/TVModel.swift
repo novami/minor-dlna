@@ -46,7 +46,7 @@ final class TVModel {
 		defer { searching = false }
 		do {
 			setDevices(try await server.tvSearch())
-			error = devices.contains(where: \.online) ? nil : "Žádná televize se neozvala. Zapněte ji a povolte na ní sdílení obsahu (DLNA)."
+			error = devices.contains(where: \.online) ? nil : String(localized: "No TV answered. Turn it on and allow content sharing (DLNA) on it.")
 		} catch {
 			self.error = "\(error)"
 		}
@@ -54,7 +54,7 @@ final class TVModel {
 
 	func play(_ e: BrowseEntry, fromStart: Bool = false) async {
 		guard let tv = selected else {
-			error = "Vyberte televizi."
+			error = String(localized: "Choose a TV.")
 			return
 		}
 		do {

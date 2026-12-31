@@ -32,13 +32,13 @@ nonisolated struct LibraryCatalog: Sendable {
 	static let classPhotoAlbum = "object.container.album.photoAlbum"
 
 	static func views(_ c: MediaCategory) -> [(key: String, title: String)] {
-		let groups = [("years", "Podle roku"), ("genres", "Podle žánru"), ("actors", "Podle herců"), ("folders", "Složky")]
+		let groups = [("years", String(localized: "By Year")), ("genres", String(localized: "By Genre")), ("actors", String(localized: "By Actor")), ("folders", String(localized: "Folders"))]
 		return switch c {
-		case .movies: [("all", "Všechny filmy"), ("recent", "Naposledy přidané")] + groups
-		case .shows: [("shows", "Všechny seriály"), ("recent", "Naposledy přidané")] + groups
-		case .videos: [("folders", "Složky"), ("recent", "Naposledy přidané")]
-		case .photos: [("dates", "Podle data"), ("folders", "Složky")]
-		case .music: [("artists", "Interpreti"), ("albums", "Alba"), ("genres", "Žánry"), ("folders", "Složky")]
+		case .movies: [("all", String(localized: "All Movies")), ("recent", String(localized: "Recently Added"))] + groups
+		case .shows: [("shows", String(localized: "All Shows")), ("recent", String(localized: "Recently Added"))] + groups
+		case .videos: [("folders", String(localized: "Folders")), ("recent", String(localized: "Recently Added"))]
+		case .photos: [("dates", String(localized: "By Date")), ("folders", String(localized: "Folders"))]
+		case .music: [("artists", String(localized: "Artists")), ("albums", String(localized: "Albums")), ("genres", String(localized: "Genres")), ("folders", String(localized: "Folders"))]
 		}
 	}
 
@@ -404,7 +404,7 @@ nonisolated struct LibraryCatalog: Sendable {
 			JOIN artist ar ON ar.id = al.artist_id JOIN item i ON i.album_id = al.id WHERE \(filter) GROUP BY al.id ORDER BY \(order)
 			""", args) { r in
 			var o = container("B\(r.int64(0))", parent, r.text(1), r.int(3), Self.classAlbum)
-			o.artist = r.text(2)
+			o.artist = AudioMeta.displayed(artist: r.text(2))
 			o.artItem = r.isNull(4) ? nil : r.int64(4)
 			return o
 		}
@@ -427,7 +427,7 @@ nonisolated struct LibraryCatalog: Sendable {
 		case "A", "G":
 			let table = id.first == "A" ? "artist" : "genre"
 			guard let name = try db.one("SELECT name FROM \(table) WHERE id = ?", n, map: { $0.text(0) }) else { throw UPnPError.noSuchObject }
-			return container(id, "\(categoryID(.music))/\(table)s", name, total, id.first == "A" ? Self.classArtist : Self.classGenre)
+			return container(id, "\(categoryID(.music))/\(table)s", AudioMeta.displayed(artist: name), total, id.first == "A" ? Self.classArtist : Self.classGenre)
 		default:
 			guard var o = try albums("", "al.id = ?", "al.id", [n], 0, 1).0.first else { throw UPnPError.noSuchObject }
 			o.parentID = "\(categoryID(.music))/albums"
@@ -451,7 +451,9 @@ nonisolated struct LibraryCatalog: Sendable {
 
 	private func named(_ parent: String, _ prefix: String, _ sql: String, _ args: [any SQLBindable], _ start: Int, _ count: Int,
 	                   _ cls: String? = nil) throws -> ([CatalogObject], Int) {
-		page(try db.query(sql, args) { container("\(prefix)\($0.int64(0))", parent, $0.text(1), $0.int(2), cls) }, start, count)
+		page(try db.query(sql, args) { r in
+			container("\(prefix)\(r.int64(0))", parent, prefix == "A" ? AudioMeta.displayed(artist: r.text(1)) : r.text(1), r.int(2), cls)
+		}, start, count)
 	}
 
 	private func itemPage(_ parent: String, _ tc: TitleContext, _ filter: String, _ order: String, _ start: Int, _ count: Int,
@@ -537,7 +539,7 @@ nonisolated struct LibraryCatalog: Sendable {
 		guard c == .shows, let show else { return title }
 		var code = String(format: "S%02dE%02d", season, episode)
 		switch tc {
-		case .season: code = episodeTitle == nil ? "\(episode). díl" : String(format: "%02d.", episode)
+		case .season: code = episodeTitle == nil ? String(localized: "Episode \(episode)") : String(format: "%02d.", episode)
 		case .recent, .folder: code = "\(show) \(code)"
 		case .movie: break
 		}
@@ -577,17 +579,21 @@ nonisolated struct LibraryCatalog: Sendable {
 // MARK: Dates
 
 nonisolated extension LibraryCatalog {
-	private static let months = ["Leden", "Únor", "Březen", "Duben", "Květen", "Červen", "Červenec", "Srpen", "Září", "Říjen", "Listopad", "Prosinec"]
+	private static let months = [
+		String(localized: "January"), String(localized: "February"), String(localized: "March"), String(localized: "April"),
+		String(localized: "May"), String(localized: "June"), String(localized: "July"), String(localized: "August"),
+		String(localized: "September"), String(localized: "October"), String(localized: "November"), String(localized: "December"),
+	]
 
 	/// Years an object ID may ask for; the calendar arithmetic does not take any number.
 	private static let years = 0...9999
 
-	static func seasonTitle(_ n: Int) -> String { n == 0 ? "Speciály" : "Série \(n)" }
+	static func seasonTitle(_ n: Int) -> String { n == 0 ? String(localized: "Specials") : String(localized: "Season \(n)") }
 
-	/// "2023-05" → "Květen 2023".
+	/// "2023-05" → "May 2023".
 	static func monthTitle(_ ym: Substring) -> String {
 		guard let (y, m) = parseYM(ym) else { return String(ym) }
-		return "\(months[m - 1]) \(y)"
+		return "\(months[m - 1]) \(String(y))"
 	}
 
 	static func parseYM(_ ym: Substring) -> (Int, Int)? {
@@ -612,11 +618,11 @@ nonisolated extension LibraryCatalog {
 nonisolated extension MediaCategory {
 	var title: String {
 		switch self {
-		case .movies: "Filmy"
-		case .shows: "Seriály"
-		case .videos: "Videa"
-		case .photos: "Fotky"
-		case .music: "Hudba"
+		case .movies: String(localized: "Movies")
+		case .shows: String(localized: "Shows")
+		case .videos: String(localized: "Videos")
+		case .photos: String(localized: "Photos")
+		case .music: String(localized: "Music")
 		}
 	}
 }

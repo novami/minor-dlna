@@ -29,15 +29,15 @@ enum AboutPanel {
 			text.append(NSAttributedString(string: string, attributes: attributes))
 		}
 		let repository = "https://github.com/novami/minor-dlna"
-		add("Mediální server pro televize a prohlížeče v místní síti.\n")
-		add("Web projektu", link: URL(string: repository))
+		add(String(localized: "A media server for TVs and browsers on the local network.\n"))
+		add(String(localized: "Project Website"), link: URL(string: repository))
 		add(" · ")
-		add("Co je nového", link: URL(string: "\(repository)/blob/main/CHANGELOG.md"))
+		add(String(localized: "What’s New"), link: URL(string: "\(repository)/blob/main/CHANGELOG.md"))
 		add(" · ")
-		add("Podpořit vývoj", link: URL(string: "https://github.com/sponsors/novami"))
-		add("\nPopisy a plakáty pocházejí z Wikipedie (CC BY-SA 4.0) a Wikidat.\n")
+		add(String(localized: "Support Development"), link: URL(string: "https://github.com/sponsors/novami"))
+		add(String(localized: "\nDescriptions and posters come from Wikipedia (CC BY-SA 4.0) and Wikidata.\n"))
 		if let url = Bundle.main.url(forResource: "THIRD-PARTY-LICENSES", withExtension: "txt") {
-			add("Licence třetích stran", link: url)
+			add(String(localized: "Third-Party Licenses"), link: url)
 		}
 		return text
 	}

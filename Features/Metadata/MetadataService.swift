@@ -21,7 +21,7 @@ nonisolated struct MetaEntry: Sendable, Equatable, Identifiable {
 	var checked: Bool
 }
 
-/// Matches movie titles and shows to Wikidata, keeps Czech titles, overviews and posters,
+/// Matches movie titles and shows to Wikidata, keeps titles and overviews in the language of the app and posters,
 /// looks up new titles after each scan and refreshes old matches monthly.
 nonisolated final class MetadataService: BackgroundService {
 	static let refreshAfter: TimeInterval = 30 * 24 * 3600
@@ -88,6 +88,7 @@ nonisolated final class MetadataService: BackgroundService {
 
 	func pass() async throws {
 		try sync()
+		try followLanguage()
 		let now = Date().timeIntervalSince1970
 		let due = try store.reader.query("""
 			SELECT id, kind, query, status, wikidata FROM title_match
@@ -116,6 +117,16 @@ nonisolated final class MetadataService: BackgroundService {
 			changed += 1
 			if changed % 20 == 0 { onChange() }
 			try await Task.sleep(for: Self.pause)
+		}
+	}
+
+	/// Matches from another language of the app are looked up again. Those saved before the app had a choice are Czech.
+	func followLanguage() throws {
+		let saved = try store.reader.one("SELECT value FROM meta WHERE key = 'metadata_language'") { $0.text(0) } ?? "cs"
+		guard saved != client.language else { return }
+		try store.writer.transaction {
+			_ = try store.writer.run("UPDATE title_match SET checked_at = 0 WHERE status IN (0, 1, 2)")
+			_ = try store.writer.run("INSERT INTO meta (key, value) VALUES ('metadata_language', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", client.language)
 		}
 	}
 

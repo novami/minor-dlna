@@ -63,11 +63,11 @@ nonisolated struct WebRoutes: Sendable {
 				var res = json(["ok": true])
 				res.headers[.setCookie] = "\(Self.cookie)=\(token); Path=/; Max-Age=\(Int(WebAccess.sessionTTL)); HttpOnly; SameSite=Strict"
 				return res
-			case .disabled: return error(.forbidden, "Přístup z jiných zařízení je vypnutý.")
-			case .locked: return error(.tooManyRequests, "Příliš mnoho pokusů, zkuste to později.")
+			case .disabled: return error(.forbidden, String(localized: "Access from other devices is off."))
+			case .locked: return error(.tooManyRequests, String(localized: "Too many attempts, try again later."))
 			case .wrong:
 				AppLog.server.warning("failed web login from \(ip, privacy: .public)")
-				return error(.unauthorized, "Nesprávné heslo.")
+				return error(.unauthorized, String(localized: "Wrong password."))
 			}
 		}
 		on(r, .post, "/api/logout", .open) { req in
@@ -92,7 +92,7 @@ nonisolated struct WebRoutes: Sendable {
 
 	private func registerLibrary(_ r: Router) {
 		on(r, .get, "/api/browse") { req in
-			guard let page = try? catalog.page(req.query["id"] ?? "0") else { return error(.notFound, "Položka už neexistuje.") }
+			guard let page = try? catalog.page(req.query["id"] ?? "0") else { return error(.notFound, String(localized: "The item no longer exists.")) }
 			return json(page)
 		}
 		on(r, .get, "/api/search") { req in json(["entries": catalog.search(req.query["q"] ?? "").map(BrowseEntry.init)]) }
@@ -127,7 +127,7 @@ nonisolated struct WebRoutes: Sendable {
 					case "mute": .mute(v != 0)
 					default: nil
 					}
-					guard let c else { return error(.badRequest, "Neznámý příkaz.") }
+					guard let c else { return error(.badRequest, String(localized: "Unknown command.")) }
 					try await tv.command(c)
 				default:
 					return HTTPResponse(status: .notFound)
@@ -155,7 +155,7 @@ nonisolated struct WebRoutes: Sendable {
 		if req.method != .get, req.method != .head, req.headers[Self.csrfHeader] != "1" { return HTTPResponse(status: .forbidden) }
 		if Self.isLocal(req) { return nil }
 		guard access.enabled else {
-			return .text("Přístup z jiných zařízení je vypnutý. Zapněte ho v Nastavení aplikace MinorDLNA na Macu.", status: .forbidden)
+			return .text(String(localized: "Access from other devices is off. Turn it on in the settings of MinorDLNA on the Mac."), status: .forbidden)
 		}
 		if gate == .open || access.valid(Self.token(req)) { return nil }
 		return error(.unauthorized, "login")

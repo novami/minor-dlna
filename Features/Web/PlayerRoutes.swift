@@ -4,7 +4,7 @@ import Foundation
 /// started at a given time. Seeking in a converted stream restarts it from the new time.
 nonisolated extension WebRoutes {
 	/// No conversion keeps the colours of Dolby Vision profile 5 that the app cannot map to SDR.
-	static let dv5Unsupported = "Video je v Dolby Vision profilu 5, který tento prohlížeč neumí. Přehrajte ho na televizi."
+	static let dv5Unsupported = String(localized: "The video is in Dolby Vision profile 5, which this browser does not support. Play it on the TV.")
 
 	struct PlayInfo: Encodable {
 		struct Next: Encodable { var id, title: String }
@@ -22,7 +22,7 @@ nonisolated extension WebRoutes {
 	func registerPlayer(_ r: Router) {
 		on(r, .get, "/api/play") { req in
 			let q = req.query
-			guard let (o, path, plan) = playable(q["id"], hevc: q["hevc"] == "1") else { return error(.notFound, "Položka už neexistuje.") }
+			guard let (o, path, plan) = playable(q["id"], hevc: q["hevc"] == "1") else { return error(.notFound, String(localized: "The item no longer exists.")) }
 			if o.videoCodec == "hevc", q["dv"] != "1", await transcoder.probeHDR(path).isDV5 {
 				return error(.unprocessableContent, Self.dv5Unsupported)
 			}
@@ -45,11 +45,11 @@ nonisolated extension WebRoutes {
 				/// The previous HLS session of this player.
 				var stop: String?
 			}
-			guard let b = req.json(Body.self) else { return error(.badRequest, "Neplatný požadavek.") }
+			guard let b = req.json(Body.self) else { return error(.badRequest, String(localized: "The request is not valid.")) }
 			if let t = b.stop { await hls.stop(t) }
-			guard let (o, path, plan0) = playable(b.id, hevc: b.hevc == true) else { return error(.notFound, "Položka už neexistuje.") }
+			guard let (o, path, plan0) = playable(b.id, hevc: b.hevc == true) else { return error(.notFound, String(localized: "The item no longer exists.")) }
 			var plan = plan0
-			if plan.isDirect { return error(.badRequest, "Soubor se přehrává přímo.") }
+			if plan.isDirect { return error(.badRequest, String(localized: "The file is played directly.")) }
 			// iOS Safari drops an HDR variant silently when it reports no (video-dynamic-range: high), even on an
 			// HDR display, so it gets tone-mapped SDR; H.264 from HDR would keep PQ colours and look washed out.
 			let hdr = b.hls == true && plan.video != nil ? await transcoder.probeHDR(path) : HDR()
@@ -69,9 +69,9 @@ nonisolated extension WebRoutes {
 			} catch HLSSessions.StartError.busy {
 				return error(.serviceUnavailable, HLSSessions.errBusy)
 			} catch let HLSSessions.StartError.failed(msg) {
-				return error(.internalServerError, "Převod se nepodařilo spustit: " + msg)
+				return error(.internalServerError, String(localized: "The conversion could not be started: \(msg)"))
 			} catch {
-				return self.error(.internalServerError, "Převod se nepodařilo spustit.")
+				return self.error(.internalServerError, String(localized: "The conversion could not be started."))
 			}
 		}
 		on(r, .post, "/api/play/hls/stop") { req in
@@ -89,11 +89,11 @@ nonisolated extension WebRoutes {
 		on(r, .post, "/api/position") { req in
 			struct Body: Decodable { var id: String; var positionMs: Int; var durationMs: Int? }
 			guard let b = req.json(Body.self), b.positionMs > 0,
-			      b.id.first == "I", let path = catalog.media(b.id.dropFirst())?.indexPath else { return error(.badRequest, "Neplatný požadavek.") }
+			      b.id.first == "I", let path = catalog.media(b.id.dropFirst())?.indexPath else { return error(.badRequest, String(localized: "The request is not valid.")) }
 			do {
 				try store.savePosition(path: path, positionMs: b.positionMs, durationMs: max(b.durationMs ?? 0, 0))
 			} catch {
-				return self.error(.internalServerError, "Pozici se nepodařilo uložit.")
+				return self.error(.internalServerError, String(localized: "The position could not be saved."))
 			}
 			positionSaved()
 			return json(["ok": true])
@@ -101,8 +101,8 @@ nonisolated extension WebRoutes {
 		on(r, .post, "/api/unwatch") { req in
 			struct Body: Decodable { var id: String }
 			guard let b = req.json(Body.self), b.id.first == "I",
-			      let path = catalog.media(b.id.dropFirst())?.indexPath else { return error(.badRequest, "Neplatný požadavek.") }
-			do { try store.clearPlayState(path: path) } catch { return self.error(.internalServerError, "Stav se nepodařilo smazat.") }
+			      let path = catalog.media(b.id.dropFirst())?.indexPath else { return error(.badRequest, String(localized: "The request is not valid.")) }
+			do { try store.clearPlayState(path: path) } catch { return self.error(.internalServerError, String(localized: "The state could not be cleared.")) }
 			positionSaved()
 			return json(["ok": true])
 		}
@@ -125,7 +125,7 @@ nonisolated extension WebRoutes {
 		// The app cuts the stream into fragments itself, copying or converting video and audio.
 		let native = [.copy, .h264, .sdr, nil].contains(plan.video) && [.copy, .aac, nil].contains(plan.audio)
 			? await NativeRemux.open(path: path, start: start, kind: .fragmentedMP4, video: plan.video, audio: plan.audio) : nil
-		guard let native else { return error(.unsupportedMediaType, "Tento formát nelze převést.") }
+		guard let native else { return error(.unsupportedMediaType, String(localized: "This format cannot be converted.")) }
 		guard let lease = await transcoder.acquire() else { return error(.serviceUnavailable, HLSSessions.errBusy) }
 		let session = TranscodeSession(title: o.title, client: req.remoteIP, plan: "web-" + plan.key)
 		return HTTPResponse(status: .ok, headers: [.contentType: mime, .cacheControl: "no-store"], body: .stream { [transcoder] writer in

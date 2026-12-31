@@ -65,7 +65,7 @@ actor MediaServer {
 			libraries = config.libraries.compactMap { l in ids[l.id].map { IndexedLibrary(id: $0, library: l) } }
 		} catch {
 			AppLog.server.error("index unavailable: \(error, privacy: .public)")
-			onState(.failed("Index knihovny nejde otevřít: \(error)"))
+			onState(.failed(String(localized: "The library index cannot be opened: \(String(describing: error))")))
 			return
 		}
 		web.configure(config.remote)
@@ -190,7 +190,7 @@ actor MediaServer {
 
 	private var tv: TVController {
 		get throws {
-			guard let tv = running?.routes.tv else { throw TVError("Server neběží.") }
+			guard let tv = running?.routes.tv else { throw TVError(String(localized: "The server is not running.")) }
 			return tv
 		}
 	}
@@ -220,9 +220,9 @@ actor MediaServer {
 
 	private static func describe(_ error: any Error, port: Int) -> String {
 		if case let .posix(code)? = error as? NWError {
-			if code == .EADDRINUSE { return "Port \(port) už používá jiná aplikace." }
-			if code == .EACCES { return "Port \(port) není povolený." }
+			if code == .EADDRINUSE { return String(localized: "Port \(String(port)) is already used by another app.") }
+			if code == .EACCES { return String(localized: "Port \(String(port)) is not allowed.") }
 		}
-		return "Server se nepodařilo spustit: \(error)"
+		return String(localized: "The server could not be started: \(String(describing: error))")
 	}
 }

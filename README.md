@@ -11,7 +11,8 @@ A media server for macOS written in Swift. Add folders with videos, photos and m
 - SQLite index. Folders are also stored as bookmarks (they survive a move or rename) and changes are tracked with FSEvents.
 - Direct playback with seeking (`Range`). What a TV or browser cannot play is converted by the app itself: first without re-encoding (remux into MPEG-TS or fragmented MP4), and only when the codecs do not fit it converts audio (AAC, AC-3, FLAC) and video (H.264 with VideoToolbox, HDR mapped to SDR). External `.srt` subtitles.
 - Web player: direct or HLS (Safari plays it natively, including seeking), with audio track and subtitle selection.
-- Czech titles, descriptions and posters from Wikidata and Wikipedia (can be turned off).
+- Titles, descriptions and posters from Wikidata and Wikipedia in the language of the app (can be turned off).
+- In English, and in Czech when the system is in Czech.
 - Play to TV, resume from the saved position, remote control.
 - Progress of started videos as a red bar in their pictures on the TV, also for videos started from its own menu.
 - Menu bar app (server status, web address, number of clients and conversions), with Library, Overview and Settings windows. Launch at login is optional (off by default) and the Mac does not sleep while streaming.

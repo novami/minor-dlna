@@ -29,7 +29,7 @@ nonisolated struct TVError: Error, Equatable, CustomStringConvertible {
 nonisolated struct UPnPFault: Error, CustomStringConvertible {
 	let code: Int
 	let message: String
-	var description: String { "chyba UPnP \(code) (\(message))" }
+	var description: String { String(localized: "UPnP error \(String(code)) (\(message))") }
 }
 
 nonisolated enum UPnPClient {
@@ -48,7 +48,7 @@ nonisolated enum UPnPClient {
 		var data = Data()
 		for try await b in bytes {
 			data.append(b)
-			if data.count > maxReply { throw TVError("Televize poslala příliš dlouhou odpověď.") }
+			if data.count > maxReply { throw TVError(String(localized: "The TV sent an answer that is too long.")) }
 		}
 		return (data, res)
 	}
@@ -61,10 +61,10 @@ nonisolated enum UPnPClient {
 	}
 
 	static func describe(_ location: String) async throws -> Renderer {
-		guard let url = URL(string: location), isDevice(url) else { throw TVError("Neplatná adresa televize.") }
+		guard let url = URL(string: location), isDevice(url) else { throw TVError(String(localized: "The address of the TV is not valid.")) }
 		let (data, res) = try await fetch(URLRequest(url: url, timeoutInterval: 5))
-		guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw TVError("Televize nevrátila popis zařízení.") }
-		guard let r = parseDescription(data, location: url) else { throw TVError("Zařízení není přehrávač s AVTransport.") }
+		guard (res as? HTTPURLResponse)?.statusCode == 200 else { throw TVError(String(localized: "The TV did not return its device description.")) }
+		guard let r = parseDescription(data, location: url) else { throw TVError(String(localized: "The device is not a player with AVTransport.")) }
 		return r
 	}
 
@@ -94,7 +94,7 @@ nonisolated enum UPnPClient {
 
 	/// Invokes action and returns the output arguments.
 	static func call(_ controlURL: String, _ service: String, _ action: String, _ args: KeyValuePairs<String, String>) async throws -> [String: String] {
-		guard let url = URL(string: controlURL), isDevice(url) else { throw TVError("Neplatná adresa televize.") }
+		guard let url = URL(string: controlURL), isDevice(url) else { throw TVError(String(localized: "The address of the TV is not valid.")) }
 		var b = #"<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>"#
 		b += #"<u:\#(action) xmlns:u="\#(service)">"#
 		for (k, v) in args { b += "<\(k)>\(v.xmlEscaped)</\(k)>" }
@@ -108,7 +108,7 @@ nonisolated enum UPnPClient {
 		let status = (res as? HTTPURLResponse)?.statusCode ?? 0
 		let (out, fault) = parseResponse(data)
 		if let fault { throw fault }
-		guard status == 200 else { throw TVError("Televize odpověděla na \(action) chybou HTTP \(status).") }
+		guard status == 200 else { throw TVError(String(localized: "The TV answered \(action) with HTTP error \(String(status)).")) }
 		return out
 	}
 
