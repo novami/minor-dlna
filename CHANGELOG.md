@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.7.0
+
 - The line beside the sidebar is easier to see, pictures have rounder corners and the text below the names is larger.
 
 ## 1.6.0
