@@ -18,7 +18,7 @@ struct MinorDLNAApp: App {
 			installedText: { "MinorDLNA se aktualizovala z verze \($0) na \($1)." },
 			failedTitle: "Aktualizace se nezdařila",
 			failedText: { version, reason in
-				reason.map { "Verzi \(version) se nepodařilo nainstalovat. \($0)" }
+				reason.map { "Verzi \(version) se nepodařilo nainstalovat. \(UpdateFailure.text($0))" }
 					?? "Verze \(version) se nenainstalovala, dál běží předchozí."
 			},
 			whatsNew: "Co je nového",

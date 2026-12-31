@@ -1,4 +1,5 @@
 import Foundation
+import MinorUpdater
 import XCTest
 @testable import MinorDLNA
 
@@ -35,5 +36,12 @@ final class SettingsTests: XCTestCase {
 		let written = String(decoding: try JSONEncoder().encode(RemoteSettings(enabled: true, passwordHash: "pbkdf2-sha256$1$a$b")), as: UTF8.self)
 		XCTAssertFalse(written.contains("pbkdf2"))
 		XCTAssertTrue(written.contains("enabled"))
+	}
+
+	func testReasonsOfFailedUpdatesAreInCzech() {
+		XCTAssertEqual(UpdateFailure.text(UpdateError.http(503).localizedDescription), "Server aktualizací odpověděl chybou HTTP 503.")
+		XCTAssertEqual(UpdateFailure.text(UpdateError.digestMismatch.localizedDescription), "Stažená aktualizace neprošla ověřením, proto se nenainstalovala.")
+		XCTAssertTrue(UpdateFailure.text(UpdateError.quarantineNotRemoved("/A b.app").localizedDescription).contains("com.apple.quarantine /A b.app a znovu"))
+		XCTAssertEqual(UpdateFailure.text("Jiná chyba"), "Jiná chyba")
 	}
 }
