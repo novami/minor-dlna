@@ -25,13 +25,13 @@ final class SettingsWindow: NSObject {
 			item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
 			tabs.addTabViewItem(item)
 		}
-		add("Obecné", "gearshape", GeneralTab())
-		add("Knihovny", "books.vertical", LibrariesTab())
-		add("Metadata", "film", MetadataTab())
-		add("Převod", "film.stack", TranscodeTab())
-		add("Zařízení", "tv", DevicesTab())
-		add("Úložiště", "internaldrive", StorageTab())
-		add("Aktualizace", "arrow.triangle.2.circlepath", UpdatesTab())
+		add(String(localized: "General"), "gearshape", GeneralTab())
+		add(String(localized: "Libraries"), "books.vertical", LibrariesTab())
+		add(String(localized: "Metadata"), "film", MetadataTab())
+		add(String(localized: "Conversion"), "film.stack", TranscodeTab())
+		add(String(localized: "Devices"), "tv", DevicesTab())
+		add(String(localized: "Storage"), "internaldrive", StorageTab())
+		add(String(localized: "Updates"), "arrow.triangle.2.circlepath", UpdatesTab())
 		tabs.title = tabs.tabViewItems.first?.label
 		let window = NSWindow(contentViewController: tabs)
 		window.styleMask = [.titled, .closable]

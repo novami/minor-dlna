@@ -4,7 +4,7 @@ import Synchronization
 
 nonisolated enum Discovery {
 	static let localNetworkDenied = TVError(
-		"macOS blokuje přístup k místní síti – povolte MinorDLNA v Nastavení systému → Soukromí a zabezpečení → Místní síť.")
+		String(localized: "macOS blocks access to the local network. Allow MinorDLNA in System Settings → Privacy & Security → Local Network."))
 
 	/// Sends M-SEARCH for renderers on every LAN interface and returns the description URLs that answer within wait.
 	static func search(wait: Duration) async throws -> Set<String> {
@@ -34,7 +34,7 @@ nonisolated enum Discovery {
 			}
 		}
 		// An interface is up but sending fails: macOS denies the app its local network permission.
-		if !sent { throw failed ? localNetworkDenied : TVError("Mac není připojený k místní síti.") }
+		if !sent { throw failed ? localNetworkDenied : TVError(String(localized: "The Mac is not connected to a local network.")) }
 		try await Task.sleep(for: wait)
 		return found.withLock { $0 }
 	}
@@ -54,7 +54,7 @@ nonisolated enum Discovery {
 	/// Sends a Wake-on-LAN magic packet to the global broadcast and the broadcast of every LAN interface.
 	static func wake(mac: String) async throws {
 		let bytes = mac.split(whereSeparator: { $0 == ":" || $0 == "-" }).compactMap { UInt8($0, radix: 16) }
-		guard bytes.count == 6 else { throw TVError("Neplatná MAC adresa televize.") }
+		guard bytes.count == 6 else { throw TVError(String(localized: "The MAC address of the TV is not valid.")) }
 		let packet = [UInt8](repeating: 0xFF, count: 6) + Array([[UInt8]](repeating: bytes, count: 16).joined())
 		let socket = try UDPSocket(broadcast: true)
 		let targets = ["255.255.255.255"] + LANInterface.all().map { LANInterface.format($0.address | ~$0.netmask) }

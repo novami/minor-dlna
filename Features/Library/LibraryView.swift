@@ -23,8 +23,8 @@ struct MainView: View {
 		let tv = model.tv
 		NavigationSplitView {
 			List(selection: page) {
-				Label("Přehled", systemImage: "gauge.with.dots.needle.33percent").tag(Page.overview)
-				Section("Knihovna") {
+				Label("Overview", systemImage: "gauge.with.dots.needle.33percent").tag(Page.overview)
+				Section("Library") {
 					ForEach(categories) { Label($0.title, systemImage: "folder").tag(Page.library($0.id)) }
 				}
 			}
@@ -47,7 +47,7 @@ struct MainView: View {
 						HStack {
 							Label(err, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
 							Spacer()
-							Button("Zavřít") { tv.error = nil }.buttonStyle(.link)
+							Button("Close") { tv.error = nil }.buttonStyle(.link)
 						}
 						.padding(8)
 						.background(.bar)
@@ -56,7 +56,7 @@ struct MainView: View {
 				}
 			}
 		}
-		.searchable(text: $query, placement: .toolbar, prompt: "Hledat filmy, seriály, hudbu")
+		.searchable(text: $query, placement: .toolbar, prompt: "Search movies, shows, music")
 		.toolbar { ToolbarItem(placement: .primaryAction) { TVPicker() } }
 		.frame(minWidth: 720, minHeight: 460)
 		// Categories appear and go away as folders are scanned.
@@ -96,13 +96,13 @@ private struct ContainerList: View {
 		Group {
 			if let page {
 				if page.entries.isEmpty {
-					ContentUnavailableView(id == "0" ? "Žádná knihovna" : "Prázdné", systemImage: "folder",
-					                       description: Text(id == "0" ? "Přidejte složku v Nastavení." : ""))
+					ContentUnavailableView(id == "0" ? "No Library" : "Empty", systemImage: "folder",
+					                       description: Text(id == "0" ? "Add a folder in Settings." : ""))
 				} else {
 					List(page.entries) { EntryRow(entry: $0) }
 				}
 			} else if missing {
-				ContentUnavailableView("Položka už neexistuje", systemImage: "questionmark.folder")
+				ContentUnavailableView("The Item No Longer Exists", systemImage: "questionmark.folder")
 			} else {
 				ProgressView()
 			}
@@ -130,7 +130,7 @@ private struct SearchResults: View {
 				ProgressView()
 			}
 		}
-		.navigationTitle("Hledání")
+		.navigationTitle("Search Results")
 		.task(id: "\(query)#\(model.tv.revision)") {
 			try? await Task.sleep(for: .milliseconds(250)) // typing
 			guard !Task.isCancelled else { return }
@@ -152,12 +152,12 @@ private struct EntryRow: View {
 				HStack(spacing: 6) {
 					if let d = entry.durationMs { Text(Self.time(d)) }
 					if entry.watched {
-						Label("Zhlédnuto", systemImage: "checkmark.circle.fill").labelStyle(.titleAndIcon)
+						Label("Watched", systemImage: "checkmark.circle.fill").labelStyle(.titleAndIcon)
 					} else if entry.positionMs > 0, let d = entry.durationMs, d > 0 {
 						ProgressView(value: Double(min(entry.positionMs, d)), total: Double(d)).frame(width: 60)
-						Text("zbývá \(Self.time(d - entry.positionMs))")
+						Text("\(Self.time(d - entry.positionMs)) left")
 					}
-					if let n = entry.childCount, entry.kind == .folder { Text(czech(n, "položka", "položky", "položek")) }
+					if let n = entry.childCount, entry.kind == .folder { Text("\(n) items") }
 				}
 				.font(.subheadline)
 				.foregroundStyle(.secondary)
@@ -165,21 +165,21 @@ private struct EntryRow: View {
 			Spacer()
 			if entry.playable {
 				if let st = tv.status, st.itemID == entry.id, st.state != .stopped, st.state != .noMedia {
-					Button("Zastavit", systemImage: "stop.fill") { Task { await tv.command(.stop) } }
-						.help("Zastavit přehrávání na \(st.tv)")
+					Button("Stop", systemImage: "stop.fill") { Task { await tv.command(.stop) } }
+						.help("Stop playing on \(st.tv)")
 				} else {
 					let resume = entry.positionMs > 0 && !entry.watched
-					Button(resume ? "Pokračovat" : "Přehrát", systemImage: "play.fill") { Task { await tv.play(entry) } }
+					Button(resume ? "Resume" : "Play", systemImage: "play.fill") { Task { await tv.play(entry) } }
 						.disabled(tv.selected == nil)
-						.help(tv.selected.map { "Přehrát na \($0.name)" } ?? "Nejdřív vyberte televizi")
+						.help(tv.selected.map { String(localized: "Play on \($0.name)") } ?? String(localized: "Choose a TV first"))
 				}
 			}
 		}
 		.contextMenu {
 			if entry.playable {
-				Button("Přehrát od začátku") { Task { await tv.play(entry, fromStart: true) } }.disabled(tv.selected == nil)
+				Button("Play from the Start") { Task { await tv.play(entry, fromStart: true) } }.disabled(tv.selected == nil)
 				if entry.watched || entry.positionMs > 0 {
-					Button("Označit jako nezhlédnuté") { Task { await tv.forget(entry) } }
+					Button("Mark as Unwatched") { Task { await tv.forget(entry) } }
 				}
 			}
 		}
@@ -228,24 +228,24 @@ private struct TVPicker: View {
 		Menu {
 			ForEach(tv.devices) { d in
 				// The system draws this checkmark, an image in a menu is hidden by macOS 27.
-				Toggle(d.online ? d.name : "\(d.name) (nenalezena)", isOn: Binding(get: { d.udn == tv.selected?.udn }, set: { _ in tv.selectedUDN = d.udn }))
+				Toggle(d.online ? d.name : String(localized: "\(d.name) (not found)"), isOn: Binding(get: { d.udn == tv.selected?.udn }, set: { _ in tv.selectedUDN = d.udn }))
 			}
 			if !tv.devices.isEmpty { Divider() }
-			Button(tv.searching ? "Hledám…" : "Hledat televize") { Task { await tv.search() } }.disabled(tv.searching)
+			Button(tv.searching ? "Searching…" : "Find TVs") { Task { await tv.search() } }.disabled(tv.searching)
 			if let d = tv.selected, !d.online, !d.mac.isEmpty {
-				Button("Zapnout \(d.name)") { Task { await tv.wake(d) } }
+				Button("Turn On \(d.name)") { Task { await tv.wake(d) } }
 			}
 		} label: {
 			// The system would put its arrow right at the round edge.
 			HStack(spacing: 6) {
 				Image(systemName: "tv")
-				Text(tv.selected?.name ?? "Televize").lineLimit(1)
+				Text(tv.selected?.name ?? String(localized: "TV")).lineLimit(1)
 				Image(systemName: "chevron.down").imageScale(.small).accessibilityHidden(true)
 			}
 			.padding(.horizontal, 8)
 		}
 		.menuIndicator(.hidden)
-		.help("Televize, na které se přehrává")
+		.help("The TV to play on")
 	}
 }
 
@@ -269,15 +269,15 @@ private struct RemoteBar: View {
 				}
 				Spacer()
 				if status.state != .stopped {
-					Button(playing ? "Pauza" : "Přehrát", systemImage: playing ? "pause.fill" : "play.fill") {
+					Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill") {
 						Task { await tv.command(playing ? .pause : .play) }
 					}
 					.labelStyle(.iconOnly)
 					.keyboardShortcut(.space, modifiers: [])
-					Button("Zastavit", systemImage: "stop.fill") { Task { await tv.command(.stop) } }.labelStyle(.iconOnly)
+					Button("Stop", systemImage: "stop.fill") { Task { await tv.command(.stop) } }.labelStyle(.iconOnly)
 				}
 				if status.canVolume, status.state != .stopped {
-					Button(status.muted ? "Zapnout zvuk" : "Ztlumit", systemImage: status.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
+					Button(status.muted ? "Unmute" : "Mute", systemImage: status.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
 						Task { await tv.command(.mute(!status.muted)) }
 					}
 					.labelStyle(.iconOnly)
@@ -287,7 +287,7 @@ private struct RemoteBar: View {
 						Task { await last?.value; volume = nil }
 					}
 					.frame(width: 150)
-					.help("Hlasitost")
+					.help("Volume")
 				}
 			}
 			if status.durationMs > 0, status.state != .stopped {
@@ -321,12 +321,12 @@ private struct RemoteBar: View {
 	static func stateText(_ s: TVStatus) -> String {
 		if let e = s.error { return e }
 		return switch s.state {
-		case .starting: "Spouštím…"
-		case .waking: "Zapínám televizi…"
-		case .playing: "Přehrává"
-		case .paused: "Pozastaveno"
-		case .transitioning: "Načítá…"
-		case .stopped, .noMedia: "Zastaveno"
+		case .starting: String(localized: "Starting…")
+		case .waking: String(localized: "Turning on the TV…")
+		case .playing: String(localized: "Playing")
+		case .paused: String(localized: "Paused")
+		case .transitioning: String(localized: "Loading…")
+		case .stopped, .noMedia: String(localized: "Stopped")
 		}
 	}
 }
@@ -346,7 +346,7 @@ private struct TickSlider: NSViewRepresentable {
 		s.allowsTickMarkValuesOnly = true
 		s.tickMarkPosition = .below
 		s.isContinuous = true
-		s.setAccessibilityLabel("Hlasitost")
+		s.setAccessibilityLabel(String(localized: "Volume"))
 		return s
 	}
 

@@ -44,8 +44,8 @@ nonisolated enum MetaError: LocalizedError {
 
 	var errorDescription: String? {
 		switch self {
-		case .notFound: "Nenalezeno."
-		case let .http(code, host): "\(host) odpověděl chybou \(code)."
+		case .notFound: String(localized: "Not found.")
+		case let .http(code, host): String(localized: "\(host) answered with error \(String(code)).")
 		}
 	}
 }
@@ -54,7 +54,7 @@ nonisolated enum MetaError: LocalizedError {
 nonisolated struct WikiEntity {
 	let json: [String: Any]
 
-	func label(_ langs: [String] = ["cs", "mul", "en"]) -> String {
+	func label(_ langs: [String]) -> String {
 		let labels = json["labels"] as? [String: [String: Any]] ?? [:]
 		return langs.lazy.compactMap { labels[$0]?["value"] as? String }.first { !$0.isEmpty } ?? ""
 	}
@@ -63,8 +63,8 @@ nonisolated struct WikiEntity {
 		(json["labels"] as? [String: [String: Any]] ?? [:]).values.compactMap { $0["value"] as? String }
 	}
 
-	var czechDescription: String {
-		((json["descriptions"] as? [String: [String: Any]])?["cs"]?["value"] as? String) ?? ""
+	func description(_ lang: String) -> String {
+		((json["descriptions"] as? [String: [String: Any]])?[lang]?["value"] as? String) ?? ""
 	}
 
 	func sitelink(_ wiki: String) -> String? {
@@ -110,6 +110,10 @@ nonisolated struct WikidataClient: Sendable {
 	static let api = URL(string: "https://www.wikidata.org/w/api.php")!
 	static let userAgent = "MinorDLNA (https://github.com/novami/minor-dlna)"
 	var session: URLSession = .shared
+	/// Language of titles and overviews, "cs" or "en".
+	var language = AppLanguage.code
+	/// Labels in order of preference.
+	private var labels: [String] { language == "en" ? ["en", "mul", "cs"] : [language, "mul", "en"] }
 
 	private func get(_ url: URL) async throws -> Any {
 		var req = URLRequest(url: url, timeoutInterval: 20)
@@ -140,9 +144,9 @@ nonisolated struct WikidataClient: Sendable {
 		return out
 	}
 
-	/// Movies or shows by title; Czech labels first, missing accents are tolerated.
+	/// Movies or shows by title; labels in the language of the app first, missing accents are tolerated.
 	func search(_ k: MetaKind, _ title: String) async throws -> [MetaCandidate] {
-		let r = try await wikidata(["action": "wbsearchentities", "search": title, "language": "cs", "uselang": "cs", "type": "item", "limit": "12"])
+		let r = try await wikidata(["action": "wbsearchentities", "search": title, "language": language, "uselang": language, "type": "item", "limit": "12"])
 		var ids: [String] = [], desc: [String: String] = [:], match: [String: String] = [:]
 		for s in r["search"] as? [[String: Any]] ?? [] {
 			guard let id = s["id"] as? String else { continue }
@@ -159,25 +163,25 @@ nonisolated struct WikidataClient: Sendable {
 		let ents = try await entities(ids, props: "labels|descriptions|claims")
 		return ids.compactMap { id in
 			guard let e = ents[id], e.is(k) else { return nil }
-			return MetaCandidate(id: id, title: e.label(), description: desc[id].flatMap { $0.isEmpty ? nil : $0 } ?? e.czechDescription,
+			return MetaCandidate(id: id, title: e.label(labels), description: desc[id].flatMap { $0.isEmpty ? nil : $0 } ?? e.description(language),
 			                     year: e.year, names: e.allLabels + (match[id].map { [$0] } ?? []))
 		}
 	}
 
 	/// The entity with labels of its genres and people, and the Wikipedia summary.
 	func details(_ k: MetaKind, _ id: String) async throws -> MetaDetails {
-		guard let e = try await entities([id], props: "labels|claims|sitelinks")[id], !e.label().isEmpty else { throw MetaError.notFound }
-		var d = MetaDetails(wikidata: id, title: e.label(), year: e.year, runtime: e.runtime)
+		guard let e = try await entities([id], props: "labels|claims|sitelinks")[id], !e.label(labels).isEmpty else { throw MetaError.notFound }
+		var d = MetaDetails(wikidata: id, title: e.label(labels), year: e.year, runtime: e.runtime)
 		d.origTitle = e.values("P1476").lazy.compactMap { ($0 as? [String: Any])?["text"] as? String }.first
 		let genres = e.ids("P136"), director = Array(e.ids("P57").prefix(1)), cast = Array(e.ids("P161").prefix(10))
 		if let names = try? await entities(genres + director + cast, props: "labels") {
-			let name = { (id: String) in names[id]?.label() ?? "" }
+			let name = { (id: String) in names[id]?.label(labels) ?? "" }
 			d.genres = Array(genres.map(name).filter { !$0.isEmpty }.prefix(3))
 			d.director = director.map(name).first { !$0.isEmpty }
 			d.cast = cast.map(name).filter { !$0.isEmpty }
 		}
-		// Czech article text; the English article more often has the poster as its image.
-		for wiki in ["cs", "en"] {
+		// Text of the article in the language of the app; the English article more often has the poster as its image.
+		for wiki in language == "en" ? ["en", "cs"] : [language, "en"] {
 			guard let title = e.sitelink("\(wiki)wiki"), let s = try? await summary(wiki, title) else { continue }
 			if d.overview == nil, let x = s["extract"] as? String, !x.isEmpty { d.overview = Self.credited(x, wiki: wiki, title: title) }
 			if d.posterURL == nil, let t = s["thumbnail"] as? [String: Any], let w = t["width"] as? Int, let h = t["height"] as? Int, h > w,
@@ -190,7 +194,7 @@ nonisolated struct WikidataClient: Sendable {
 
 	/// Wikipedia text is CC BY-SA: it goes out with its source and licence wherever the overview is shown.
 	static func credited(_ text: String, wiki: String, title: String) -> String {
-		"\(text)\n\nZdroj: Wikipedie, CC BY-SA 4.0, \(wiki).wikipedia.org/wiki/\(title.replacingOccurrences(of: " ", with: "_"))"
+		"\(text)\n\n\(String(localized: "Source: Wikipedia, CC BY-SA 4.0")), \(wiki).wikipedia.org/wiki/\(title.replacingOccurrences(of: " ", with: "_"))"
 	}
 
 	private func summary(_ wiki: String, _ title: String) async throws -> [String: Any] {

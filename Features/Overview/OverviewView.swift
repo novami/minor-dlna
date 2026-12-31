@@ -6,15 +6,15 @@ struct OverviewView: View {
 	var body: some View {
 		Form {
 			Section {
-				LabeledContent("Název na televizi", value: model.settings.name)
-				LabeledContent("Stav") { Text(model.statusText).textSelection(.enabled) }
+				LabeledContent("Name on the TV", value: model.settings.name)
+				LabeledContent("Status") { Text(model.statusText).textSelection(.enabled) }
 			}
 			LibrariesSection(status: model.status) { SettingsWindow.shared.show(model: model) }
 			TranscodesSection(sessions: model.status?.transcodes ?? [])
-			Section("Zařízení") {
+			Section("Devices") {
 				let clients = (model.status?.clients ?? []).filter { $0.lastSeen != .distantPast }
 				if clients.isEmpty {
-					Text("Zatím se nepřipojila žádná televize ani přehrávač.").foregroundStyle(.secondary)
+					Text("No TV or player has connected yet.").foregroundStyle(.secondary)
 				}
 				ForEach(clients) { c in
 					LabeledContent {
@@ -27,7 +27,7 @@ struct OverviewView: View {
 			}
 		}
 		.formStyle(.grouped)
-		.navigationTitle("Přehled")
+		.navigationTitle("Overview")
 		.task { await model.watchStatus() }
 	}
 }
@@ -41,29 +41,29 @@ private struct LibrariesSection: View {
 		Section {
 			if model.settings.libraries.isEmpty {
 				HStack {
-					Text("Zatím žádná knihovna.").foregroundStyle(.secondary)
+					Text("No library yet.").foregroundStyle(.secondary)
 					Spacer()
-					Button("Přidat v Nastavení…", action: openSettings)
+					Button("Add in Settings…", action: openSettings)
 				}
 			}
 			ForEach(model.settings.libraries) { lib in
 				let ls = status?.libraries.first { $0.id == lib.id }
 				LabeledContent {
-					if let ls { Text(czech(ls.items, "položka", "položky", "položek")) } else { Text("–") }
+					if let ls { Text("\(ls.items) items") } else { Text("–") }
 				} label: {
 					Text(lib.name)
-					if let ls, ls.probing > 0 { Text("Zjišťují se délky a kodeky: zbývá \(ls.probing)") }
+					if let ls, ls.probing > 0 { Text("Reading lengths and codecs: \(ls.probing) left") }
 					ForEach(ls?.missingPaths ?? [], id: \.self) { path in
-						Text("Nedostupná složka: \(path)").foregroundStyle(.orange)
+						Text("Folder not available: \(path)").foregroundStyle(.orange)
 					}
 				}
 			}
 		} header: {
 			HStack {
-				Text("Knihovny")
+				Text("Libraries")
 				if status?.scanning == true {
 					ProgressView().controlSize(.small)
-					Text("Prochází se…").foregroundStyle(.secondary)
+					Text("Scanning…").foregroundStyle(.secondary)
 				}
 			}
 		}
@@ -74,9 +74,9 @@ private struct TranscodesSection: View {
 	let sessions: [TranscodeSession]
 
 	var body: some View {
-		Section("Převody") {
+		Section("Conversions") {
 			if sessions.isEmpty {
-				Text("Nic se nepřevádí.").foregroundStyle(.secondary)
+				Text("Nothing is being converted.").foregroundStyle(.secondary)
 			}
 			ForEach(sessions) { s in
 				LabeledContent {
@@ -88,9 +88,4 @@ private struct TranscodesSection: View {
 			}
 		}
 	}
-}
-
-/// "1 položka", "3 položky", "5 položek".
-func czech(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
-	"\(n.formatted()) \(n == 1 ? one : (2...4).contains(n) ? few : many)"
 }

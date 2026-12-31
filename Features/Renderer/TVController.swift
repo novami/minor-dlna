@@ -137,14 +137,14 @@ actor TVController: BackgroundService {
 	}
 
 	private func known(_ udn: String) throws -> Renderer {
-		guard let d = devices().first(where: { $0.udn == udn }) else { throw TVError("Neznámá televize.") }
+		guard let d = devices().first(where: { $0.udn == udn }) else { throw TVError(String(localized: "Unknown TV.")) }
 		return d
 	}
 
 	/// Turns the TV on over the network.
 	func wake(_ udn: String) async throws {
 		let d = try known(udn)
-		guard !d.mac.isEmpty else { throw TVError("MAC adresa televize není známá – zapněte ji jednou ručně, server si ji zapamatuje.") }
+		guard !d.mac.isEmpty else { throw TVError(String(localized: "The MAC address of the TV is not known. Turn it on by hand once, the server will remember it.")) }
 		try await Discovery.wake(mac: d.mac)
 	}
 
@@ -168,7 +168,7 @@ actor TVController: BackgroundService {
 	/// waking the TV and loading show up in status().
 	func play(udn: String, id: String, fromMs: Int) throws {
 		guard let item = try? catalog.metadata(id), !item.isContainer, let kind = item.format?.kind, kind == .video || kind == .audio else {
-			throw TVError("Tuto položku nelze přehrát na TV.")
+			throw TVError(String(localized: "This item cannot be played on the TV."))
 		}
 		let d = try known(udn)
 		let s = Session(dev: d, item: item, st: TVStatus(udn: d.udn, tv: d.name, itemID: item.id, title: item.title, state: .starting,
@@ -188,7 +188,7 @@ actor TVController: BackgroundService {
 			s.st.canVolume = dev.renderingControl != nil
 			try await load(s)
 		} catch {
-			if isCurrent(s) { end(s, error is TVError ? "\(error)" : "Televize odmítla přehrávání: \(Self.describe(error))") }
+			if isCurrent(s) { end(s, error is TVError ? "\(error)" : String(localized: "The TV refused to play: \(Self.describe(error))")) }
 			return
 		}
 		var failures = 0
@@ -203,7 +203,7 @@ actor TVController: BackgroundService {
 				failures += 1
 				if failures >= Self.maxFailures {
 					save(s)
-					end(s, "Televize přestala odpovídat.")
+					end(s, String(localized: "The TV stopped answering."))
 					return
 				}
 			}
@@ -223,14 +223,14 @@ actor TVController: BackgroundService {
 			d.mac = s.dev.mac
 			return d
 		}
-		guard !s.dev.mac.isEmpty else { throw TVError("Televize neodpovídá. Zapněte ji a povolte na ní sdílení obsahu (DLNA).") }
+		guard !s.dev.mac.isEmpty else { throw TVError(String(localized: "The TV does not answer. Turn it on and allow content sharing (DLNA) on it.")) }
 		s.st.state = .waking
 		let deadline = ContinuousClock.now + Self.wakeTimeout
 		var lastWake: ContinuousClock.Instant?
 		while ContinuousClock.now < deadline {
 			try Task.checkCancellation()
 			if lastWake.map({ ContinuousClock.now - $0 > .seconds(15) }) ?? true {
-				do { try await Discovery.wake(mac: s.dev.mac) } catch { throw TVError("Televizi se nepodařilo zapnout: \(Self.describe(error))") }
+				do { try await Discovery.wake(mac: s.dev.mac) } catch { throw TVError(String(localized: "The TV could not be turned on: \(Self.describe(error))")) }
 				lastWake = .now
 			}
 			// After a boot the renderer may listen on another port: look it up again.
@@ -242,14 +242,14 @@ actor TVController: BackgroundService {
 				return d
 			}
 		}
-		throw TVError("Televize se nezapnula. Povolte na ní zapnutí přes Wi-Fi/LAN.")
+		throw TVError(String(localized: "The TV did not turn on. Allow turning it on over Wi-Fi/LAN in its settings."))
 	}
 
 	/// Hands the stream to the TV and starts playback.
 	private func load(_ s: Session) async throws {
-		guard let avt = s.dev.avTransport, let format = s.item.format else { throw TVError("Televize nemá AVTransport.") }
+		guard let avt = s.dev.avTransport, let format = s.item.format else { throw TVError(String(localized: "The TV has no AVTransport.")) }
 		let ifc = LANInterface.parse(s.dev.ip).flatMap { a in LANInterface.all().first { $0.contains(a) } } ?? LANInterface.all().first
-		guard let ifc else { throw TVError("Mac není připojený k místní síti.") }
+		guard let ifc else { throw TVError(String(localized: "The Mac is not connected to a local network.")) }
 		let base = "http://\(ifc.ip):\(port)"
 		let profile = transcode ? profiles.profile(ip: s.dev.ip, ident: "\(s.dev.maker) \(s.dev.model) \(s.dev.name)") : nil
 		s.uri = base + DIDL.stream(s.item, format, profile).path
@@ -316,7 +316,7 @@ actor TVController: BackgroundService {
 			do {
 				try await load(s)
 			} catch {
-				if isCurrent(s) { end(s, "Další díl se nepodařilo spustit: \(Self.describe(error))") }
+				if isCurrent(s) { end(s, String(localized: "The next episode could not be started: \(Self.describe(error))")) }
 				return true
 			}
 			return false
@@ -369,14 +369,14 @@ actor TVController: BackgroundService {
 
 	/// Controls the running session.
 	func command(_ c: TVCommand) async throws {
-		guard let s = session else { throw TVError("Na televizi nic nehraje.") }
+		guard let s = session else { throw TVError(String(localized: "Nothing is playing on the TV.")) }
 		// Stop also cancels waking or connecting to the TV.
 		if case .stop = c, s.st.state == .waking || s.st.state == .starting {
 			end(s, nil)
 			if let avt = s.dev.avTransport { _ = try? await UPnPClient.call(avt, UPnPClient.avTransport, "Stop", ["InstanceID": "0"]) }
 			return
 		}
-		guard let avt = s.dev.avTransport else { throw TVError("Televize se ještě připojuje.") }
+		guard let avt = s.dev.avTransport else { throw TVError(String(localized: "The TV is still connecting.")) }
 		do {
 			switch c {
 			case .pause:
@@ -392,13 +392,13 @@ actor TVController: BackgroundService {
 			case let .seek(ms):
 				try await seek(s, max(ms, 0))
 			case let .volume(v):
-				guard let rc = s.dev.renderingControl else { throw TVError("Televize neumožňuje ovládat hlasitost.") }
+				guard let rc = s.dev.renderingControl else { throw TVError(String(localized: "The TV does not allow its volume to be controlled.")) }
 				let v = min(max(v, 0), 100)
 				_ = try await UPnPClient.call(rc, UPnPClient.renderingControl, "SetVolume",
 				                              ["InstanceID": "0", "Channel": "Master", "DesiredVolume": String(v)])
 				s.st.volume = v
 			case let .mute(on):
-				guard let rc = s.dev.renderingControl else { throw TVError("Televize neumožňuje ovládat hlasitost.") }
+				guard let rc = s.dev.renderingControl else { throw TVError(String(localized: "The TV does not allow its volume to be controlled.")) }
 				_ = try await UPnPClient.call(rc, UPnPClient.renderingControl, "SetMute",
 				                              ["InstanceID": "0", "Channel": "Master", "DesiredMute": on ? "1" : "0"])
 				s.st.muted = on
@@ -406,7 +406,7 @@ actor TVController: BackgroundService {
 		} catch let e as TVError {
 			throw e
 		} catch {
-			throw TVError("Televize příkaz odmítla: \(Self.describe(error))")
+			throw TVError(String(localized: "The TV refused the command: \(Self.describe(error))"))
 		}
 	}
 }

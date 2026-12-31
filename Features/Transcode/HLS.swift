@@ -4,7 +4,7 @@ import Synchronization
 /// Converted streams for Safari, which plays media only with byte ranges or HLS. The app cuts the segments
 /// into a temporary folder that is removed when the player stops asking for it.
 actor HLSSessions {
-	static let errBusy = "Server právě převádí jiná videa, zkuste to za chvíli."
+	static let errBusy = String(localized: "The server is converting other videos now, try again in a while.")
 
 	private struct Session {
 		var dir: URL
@@ -34,7 +34,7 @@ actor HLSSessions {
 	/// as a file tagged only in its bitstream would otherwise reach the player marked SDR; Dolby Vision profile 5
 	/// is copied as dvh1 with its configuration box, which a player needs to show it at all.
 	func start(_ o: CatalogObject, path: String, plan p: Plan, from start: Double, hdr: HDR, client: String) async throws(StartError) -> String {
-		guard p.video != nil, [.copy, .aac, nil].contains(p.audio), !hdr.isDV5 else { throw .failed("tento formát nelze převést") }
+		guard p.video != nil, [.copy, .aac, nil].contains(p.audio), !hdr.isDV5 else { throw .failed(String(localized: "this format cannot be converted")) }
 		guard let lease = await transcoder.acquire() else { throw .busy }
 		let token = SecretToken.make(bytes: 16)
 		let dir = root.appending(path: token)
@@ -51,7 +51,7 @@ actor HLSSessions {
 		}) else {
 			held.withLock { $0 = nil }
 			try? FileManager.default.removeItem(at: dir)
-			throw .failed("tento formát nelze převést")
+			throw .failed(String(localized: "this format cannot be converted"))
 		}
 		transcoder.track(info)
 		AppLog.transcode.info("hls \(o.title, privacy: .private) [\(p.key) from \(Int(start)) s to \(client)]")

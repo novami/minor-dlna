@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="cs">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -64,36 +64,36 @@ footer { text-align: center; font-size: .75rem; margin-top: 2rem; }
 <body>
 <form id="login" class="card" hidden>
   <h1>MinorDLNA</h1>
-  <label for="pw">Heslo</label>
+  <label for="pw">Password</label>
   <input id="pw" type="password" autocomplete="current-password" required autofocus>
-  <p><button>Přihlásit</button></p>
+  <p><button>Sign In</button></p>
   <p id="login-error" class="error"></p>
 </form>
 <main id="app" hidden>
   <div class="bar">
     <h1 id="name" class="grow"></h1>
-    <select id="tv" aria-label="Televize"></select>
-    <button id="tv-search" class="plain">Hledat TV</button>
-    <button id="tv-wake" class="plain" hidden>Zapnout</button>
-    <button id="logout" class="plain" hidden>Odhlásit</button>
+    <select id="tv" aria-label="TV"></select>
+    <button id="tv-search" class="plain">Find TVs</button>
+    <button id="tv-wake" class="plain" hidden>Turn On</button>
+    <button id="logout" class="plain" hidden>Sign Out</button>
   </div>
-  <p><input id="q" type="search" placeholder="Hledat filmy, seriály, hudbu"></p>
+  <p><input id="q" type="search" placeholder="Search movies, shows, music"></p>
   <div id="crumbs"></div>
   <ul id="list"></ul>
-  <footer class="muted">Verze <span id="version"></span></footer>
+  <footer class="muted">Version <span id="version"></span></footer>
 </main>
 <p id="error" class="error"></p>
 <div id="dock">
 <div id="music" hidden><div>
   <div class="bar"><img id="m-art" alt="" hidden><div class="grow"><div id="m-title" class="title"></div><div id="m-info" class="sub"></div></div>
-    <button id="m-prev" class="plain" aria-label="Předchozí">⏮</button><button id="m-play" class="plain" aria-label="Přehrát nebo pozastavit">⏸</button><button id="m-next" class="plain" aria-label="Další">⏭</button>
-    <button id="m-close" class="plain" aria-label="Zavřít">✕</button></div>
+    <button id="m-prev" class="plain" aria-label="Previous">⏮</button><button id="m-play" class="plain" aria-label="Play or pause">⏸</button><button id="m-next" class="plain" aria-label="Next">⏭</button>
+    <button id="m-close" class="plain" aria-label="Close">✕</button></div>
   <div class="bar sub"><span id="m-pos"></span><input id="m-seek" class="grow" type="range" min="0" value="0"><span id="m-dur"></span></div>
 </div></div>
 <div id="remote" hidden><div>
   <div class="bar"><div class="grow"><div id="r-title" class="title"></div><div id="r-state" class="sub"></div></div>
-    <button id="r-play" class="plain" aria-label="Přehrát nebo pozastavit">⏯</button><button id="r-stop" class="plain" aria-label="Zastavit">⏹</button>
-    <button id="r-mute" class="plain" aria-label="Ztlumit nebo obnovit zvuk" hidden>🔇</button><span id="r-volbox" class="ticks" hidden><input id="r-vol" type="range" min="0" max="100" step="10"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
+    <button id="r-play" class="plain" aria-label="Play or pause">⏯</button><button id="r-stop" class="plain" aria-label="Stop">⏹</button>
+    <button id="r-mute" class="plain" aria-label="Mute or unmute" hidden>🔇</button><span id="r-volbox" class="ticks" hidden><input id="r-vol" type="range" min="0" max="100" step="10"><span class="dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></span>
   </div>
   <div class="bar sub"><span id="r-pos"></span><input id="seek" class="grow" type="range" min="0" value="0"><span id="r-dur"></span></div>
   <div id="r-skip" class="bar"><button class="plain" data-skip="-60">−60 s</button><button class="plain" data-skip="-10">−10 s</button><button class="plain" data-skip="10">+10 s</button><button class="plain" data-skip="60">+60 s</button></div>
@@ -102,17 +102,71 @@ footer { text-align: center; font-size: .75rem; margin-top: 2rem; }
 <script>
 const $ = id => document.getElementById(id);
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MinorDLNA': '1' }, body: JSON.stringify(body || {}) });
+// The texts are in English and the server sets the language of the page to that of the app.
+const LANG = document.documentElement.lang;
+const CS = {
+  'Password': 'Heslo',
+  'Sign In': 'Přihlásit',
+  'TV': 'Televize',
+  'Find TVs': 'Hledat TV',
+  'Turn On': 'Zapnout',
+  'Sign Out': 'Odhlásit',
+  'Search movies, shows, music': 'Hledat filmy, seriály, hudbu',
+  'Version': 'Verze',
+  'Previous': 'Předchozí',
+  'Play or pause': 'Přehrát nebo pozastavit',
+  'Next': 'Další',
+  'Close': 'Zavřít',
+  'Stop': 'Zastavit',
+  'Mute or unmute': 'Ztlumit nebo obnovit zvuk',
+  'Starting…': 'Spouštím…',
+  'Turning on the TV…': 'Zapínám televizi…',
+  'Playing': 'Přehrává',
+  'Paused': 'Pozastaveno',
+  'Loading…': 'Načítá…',
+  'Stopped': 'Zastaveno',
+  'The server does not respond. Check that MinorDLNA is running and that you are on the same network.': 'Server neodpovídá. Zkontrolujte, že MinorDLNA běží a jste ve stejné síti.',
+  'The request failed': 'Požadavek selhal',
+  'watched': 'zhlédnuto',
+  'Resume': 'Pokračovat',
+  'Play': 'Přehrát',
+  'From the Start': 'Od začátku',
+  'Mark as unwatched': 'Označit jako nezhlédnuté',
+  'Library': 'Knihovna',
+  'Empty.': 'Prázdné.',
+  'Search Results': 'Hledání',
+  'Nothing found.': 'Nic nenalezeno.',
+  'This device': 'Toto zařízení',
+  'not found': 'nenalezena',
+  'Searching…': 'Hledám…',
+  'No TV answered. Turn it on and allow content sharing (DLNA) on it.': 'Žádná televize se neozvala. Zapněte ji a povolte na ní sdílení obsahu (DLNA).',
+  'The video could not be played.': 'Video se nepodařilo přehrát.',
+  'Start playback with the ▶ button.': 'Spusťte přehrávání tlačítkem ▶.',
+  'Subtitles': 'Titulky',
+  'Next Episode': 'Další díl',
+  'Back 10 s': 'Zpět o 10 s',
+  'Forward 30 s': 'Vpřed o 30 s',
+  'Full screen': 'Celá obrazovka',
+  'Finished.': 'Dohráno.',
+  'Signing in failed.': 'Přihlášení selhalo.',
+};
+const t = text => LANG === 'cs' ? CS[text] || text : text;
+const left = time => LANG === 'cs' ? 'zbývá ' + time : time + ' left';
+for (const e of document.body.querySelectorAll(':not(script)')) {
+  for (const n of e.childNodes) if (n.nodeType === Node.TEXT_NODE && n.data.trim()) n.data = n.data.replace(n.data.trim(), t);
+  for (const a of ['aria-label', 'placeholder']) if (e.hasAttribute(a)) e.setAttribute(a, t(e.getAttribute(a)));
+}
 function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
 function time(ms) { const s = Math.max(0, Math.floor(ms / 1000)), p = n => String(n).padStart(2, '0');
   return s >= 3600 ? Math.floor(s / 3600) + ':' + p(Math.floor(s / 60) % 60) + ':' + p(s % 60) : Math.floor(s / 60) + ':' + p(s % 60); }
-const states = { STARTING: 'Spouštím…', WAKING: 'Zapínám televizi…', PLAYING: 'Přehrává', PAUSED_PLAYBACK: 'Pozastaveno', TRANSITIONING: 'Načítá…', STOPPED: 'Zastaveno', NO_MEDIA_PRESENT: 'Zastaveno' };
+const states = { STARTING: t('Starting…'), WAKING: t('Turning on the TV…'), PLAYING: t('Playing'), PAUSED_PLAYBACK: t('Paused'), TRANSITIONING: t('Loading…'), STOPPED: t('Stopped'), NO_MEDIA_PRESENT: t('Stopped') };
 let stack = [], listed = [], tvs = { devices: [], status: null }, dragging = false, lastItem = null;
 
 function showError(msg) { $('error').textContent = msg || ''; }
 // The browser's own network errors ("Load failed", "Failed to fetch") are in English.
-const OFFLINE = 'Server neodpovídá. Zkontrolujte, že MinorDLNA běží a jste ve stejné síti.';
+const OFFLINE = t('The server does not respond. Check that MinorDLNA is running and that you are on the same network.');
 const offline = () => { throw new Error(OFFLINE); };
-const failed = status => 'Požadavek selhal (HTTP ' + status + ').';
+const failed = status => t('The request failed') + ' (HTTP ' + status + ').';
 async function api(url, body) {
   const r = await (body === undefined ? fetch(url) : post(url, body)).catch(offline);
   if (r.status === 401) { loginForm(); throw new Error('login'); }
@@ -139,28 +193,27 @@ async function load() {
   refreshTV();
 }
 
-// "1 položka", "3 položky", "5 položek".
-const itemCount = n => n + (n === 1 ? ' položka' : n >= 2 && n <= 4 ? ' položky' : ' položek');
+const itemCount = n => n + (LANG === 'cs' ? (n === 1 ? ' položka' : n >= 2 && n <= 4 ? ' položky' : ' položek') : n === 1 ? ' item' : ' items');
 function row(e) {
   const li = el('li', null, e.kind === 'folder' ? 'folder' : '');
   if (e.artPath) { const img = el('img'); img.loading = 'lazy'; img.src = e.artPath; img.alt = ''; img.onerror = () => img.replaceWith(el('span', null, 'ph')); li.append(img); } else li.append(el('span', null, 'ph'));
   const mid = el('div', null, 'grow'), sub = el('div', null, 'sub');
   mid.append(el('div', e.title, 'title'), sub);
   if (e.durationMs) sub.append(el('span', time(e.durationMs)));
-  if (e.watched) sub.append(el('span', '✓ zhlédnuto'));
-  else if (e.positionMs > 0 && e.durationMs) { const p = el('progress'); p.max = e.durationMs; p.value = e.positionMs; sub.append(p, el('span', 'zbývá ' + time(e.durationMs - e.positionMs))); }
+  if (e.watched) sub.append(el('span', '✓ ' + t('watched')));
+  else if (e.positionMs > 0 && e.durationMs) { const p = el('progress'); p.max = e.durationMs; p.value = e.positionMs; sub.append(p, el('span', left(time(e.durationMs - e.positionMs)))); }
   if (e.kind === 'folder' && e.childCount != null) sub.append(el('span', itemCount(e.childCount)));
   li.append(mid);
   if (e.kind === 'folder') li.addEventListener('click', () => open(e.id, e.title));
   if (e.kind === 'video' || e.kind === 'audio') {
     const resume = e.positionMs > 0 && !e.watched;
-    const b = el('button', resume ? '▶ Pokračovat' : '▶ Přehrát');
+    const b = el('button', '▶ ' + t(resume ? 'Resume' : 'Play'));
     b.dataset.id = e.id; b.dataset.label = b.textContent;
     b.addEventListener('click', () => localID() === e.id ? localStop() : playingID() === e.id ? cmd('stop') : play(e, false));
     li.append(b);
-    if (resume) { const s = el('button', 'Od začátku', 'plain'); s.addEventListener('click', () => play(e, true)); li.append(s); }
+    if (resume) { const s = el('button', t('From the Start'), 'plain'); s.addEventListener('click', () => play(e, true)); li.append(s); }
     if (e.watched || e.positionMs > 0) {
-      const f = el('button', '↺', 'plain'); f.title = 'Označit jako nezhlédnuté'; f.setAttribute('aria-label', f.title);
+      const f = el('button', '↺', 'plain'); f.title = t('Mark as unwatched'); f.setAttribute('aria-label', f.title);
       f.addEventListener('click', async () => { try { await api('/api/unwatch', { id: e.id }); reloadList(); } catch (err) { showError(err.message); } });
       li.append(f);
     }
@@ -172,9 +225,9 @@ async function open(id, title) {
   try {
     const p = await api('/api/browse?id=' + encodeURIComponent(id));
     const i = stack.findIndex(s => s.id === id);
-    stack = i >= 0 ? stack.slice(0, i + 1) : [...stack, { id, title: id === '0' ? 'Knihovna' : p.title }];
+    stack = i >= 0 ? stack.slice(0, i + 1) : [...stack, { id, title: id === '0' ? t('Library') : p.title }];
     crumbs();
-    show(p.entries, 'Prázdné.');
+    show(p.entries, t('Empty.'));
     showError();
   } catch (e) { if (e.message !== 'login') showError(e.message); }
 }
@@ -192,8 +245,8 @@ $('q').addEventListener('input', () => {
     if (!q) { const top = stack.pop() || { id: '0' }; return open(top.id, top.title); }
     try {
       const r = await api('/api/search?q=' + encodeURIComponent(q));
-      $('crumbs').replaceChildren(el('b', 'Hledání'));
-      show(r.entries, 'Nic nenalezeno.');
+      $('crumbs').replaceChildren(el('b', t('Search Results')));
+      show(r.entries, t('Nothing found.'));
     } catch (e) { if (e.message !== 'login') showError(e.message); }
   }, 250);
 });
@@ -204,7 +257,7 @@ function playingID() {
 }
 function playButtons() {
   const ids = [playingID(), localID()];
-  document.querySelectorAll('#list button[data-id]').forEach(b => { b.textContent = ids.includes(b.dataset.id) ? '⏹ Zastavit' : b.dataset.label; });
+  document.querySelectorAll('#list button[data-id]').forEach(b => { b.textContent = ids.includes(b.dataset.id) ? '⏹ ' + t('Stop') : b.dataset.label; });
 }
 // The TV to play on; null plays in this browser (picked, or no TV is online).
 function selectedTV() {
@@ -213,9 +266,9 @@ function selectedTV() {
   return tvs.devices.find(d => d.udn === saved) || tvs.devices.find(d => d.online) || null;
 }
 function renderTV() {
-  const sel = $('tv'), cur = selectedTV(), here = el('option', 'Toto zařízení');
+  const sel = $('tv'), cur = selectedTV(), here = el('option', t('This device'));
   here.value = 'here';
-  sel.replaceChildren(here, ...tvs.devices.map(d => { const o = el('option', d.name + (d.online ? '' : ' (nenalezena)')); o.value = d.udn; return o; }));
+  sel.replaceChildren(here, ...tvs.devices.map(d => { const o = el('option', d.name + (d.online ? '' : ' (' + t('not found') + ')')); o.value = d.udn; return o; }));
   sel.value = cur ? cur.udn : 'here';
   $('tv-wake').hidden = !(cur && !cur.online && cur.canWake);
   playButtons();
@@ -251,10 +304,10 @@ async function play(e, fromStart) {
 const cmd = (command, value) => refreshTV('command', { command, value });
 $('tv').addEventListener('change', () => { localStorage.setItem('tv', $('tv').value); renderTV(); });
 $('tv-search').addEventListener('click', async () => {
-  $('tv-search').disabled = true; $('tv-search').textContent = 'Hledám…';
+  $('tv-search').disabled = true; $('tv-search').textContent = t('Searching…');
   await refreshTV('search');
-  $('tv-search').disabled = false; $('tv-search').textContent = 'Hledat TV';
-  if (!tvs.devices.some(d => d.online)) showError('Žádná televize se neozvala. Zapněte ji a povolte na ní sdílení obsahu (DLNA).');
+  $('tv-search').disabled = false; $('tv-search').textContent = t('Find TVs');
+  if (!tvs.devices.some(d => d.online)) showError(t('No TV answered. Turn it on and allow content sharing (DLNA) on it.'));
 });
 $('tv-wake').addEventListener('click', () => { const tv = selectedTV(); if (tv) refreshTV('wake', { udn: tv.udn }); });
 $('r-play').addEventListener('click', () => cmd(tvs.status && tvs.status.state === 'PLAYING' ? 'pause' : 'play'));
@@ -356,7 +409,7 @@ function videoBox() {
   if (vp) return;
   const box = el('div', null, 'player');
   box.innerHTML = `<video playsinline></video>
-    <div class="p-top"><button data-a="close" aria-label="Zavřít">✕</button><b class="grow title"></b></div>
+    <div class="p-top"><button data-a="close" aria-label="${t('Close')}">✕</button><b class="grow title"></b></div>
     <div class="p-bar"></div><div class="p-msg" hidden></div>`;
   document.body.append(box);
   const video = box.querySelector('video');
@@ -365,7 +418,7 @@ function videoBox() {
   video.addEventListener('play', videoBar);
   video.addEventListener('pause', () => { videoSave(); videoBar(); });
   video.addEventListener('ended', videoEnded);
-  video.addEventListener('error', () => { if (vp?.video.getAttribute('src') && !vp.ms.recover()) videoMsg('Video se nepodařilo přehrát.'); });
+  video.addEventListener('error', () => { if (vp?.video.getAttribute('src') && !vp.ms.recover()) videoMsg(t('The video could not be played.')); });
   video.addEventListener('waiting', () => box.classList.add('loading'));
   video.addEventListener('playing', () => { box.classList.remove('loading'); videoMsg(''); vp.ms.st.retried = false; });
   video.addEventListener('click', () => { if (!vp.ms.st.info?.direct) videoToggle(); });
@@ -380,7 +433,7 @@ function videoBox() {
 function videoOpen(info, at) {
   videoBox();
   vp.ms.onopen = videoSubs; // subtitles of a restarted stream are shifted to its new start
-  vp.ms.onblocked = () => { vp.box.classList.remove('loading'); videoBar(); videoWake(); videoMsg('Spusťte přehrávání tlačítkem ▶.'); };
+  vp.ms.onblocked = () => { vp.box.classList.remove('loading'); videoBar(); videoWake(); videoMsg(t('Start playback with the ▶ button.')); };
   vp.box.querySelector('.p-top b').textContent = info.title;
   vp.video.controls = info.direct; // native controls seek well in direct files
   vp.box.classList.toggle('direct', info.direct);
@@ -395,7 +448,7 @@ function videoSubs(info, at) {
   vp.video.querySelectorAll('track').forEach(t => t.remove());
   if (!info.subs) return;
   const tr = el('track');
-  tr.kind = 'subtitles'; tr.srclang = 'cs'; tr.label = 'Titulky'; tr.default = vp.subsOn;
+  tr.kind = 'subtitles'; tr.srclang = LANG; tr.label = t('Subtitles'); tr.default = vp.subsOn;
   tr.src = `/api/play/${info.id.slice(1)}/subs.vtt` + (info.direct ? '' : `?t=${at.toFixed(3)}`);
   vp.video.append(tr);
   tr.addEventListener('load', () => { tr.track.mode = vp.subsOn ? 'showing' : 'hidden'; });
@@ -408,8 +461,8 @@ function videoBar() {
   const info = vp.ms.st.info, bar = vp.box.querySelector('.p-bar');
   if (!info) return;
   const extra = [];
-  if (info.subs) extra.push(button('CC', 'subs', vp.subsOn ? 'on' : '', 'Titulky'));
-  if (info.next) extra.push(button('Další díl ›', 'next', '', info.next.title));
+  if (info.subs) extra.push(button('CC', 'subs', vp.subsOn ? 'on' : '', t('Subtitles')));
+  if (info.next) extra.push(button(t('Next Episode') + ' ›', 'next', '', info.next.title));
   if (info.direct) { bar.replaceChildren(el('div', null, 'bar')); bar.firstChild.append(...extra); return; } // native controls; only what they lack
   const pos = vp.ms.abs(), dur = vp.ms.duration();
   const seek = el('input'); seek.type = 'range'; seek.min = 0; seek.max = Math.round(dur); seek.step = 1; seek.value = Math.round(Math.min(pos, dur)); seek.disabled = !dur; seek.className = 'grow';
@@ -418,7 +471,7 @@ function videoBar() {
   seek.addEventListener('change', () => { vp.dragging = false; vp.ms.seek(+seek.value); });
   const line = el('div', null, 'bar sub'); line.append(cur, seek, el('span', dur ? time(dur * 1000) : '–'));
   const ctl = el('div', null, 'bar');
-  ctl.append(button('−10 s', 'back', '', 'Zpět o 10 s'), button(vp.video.paused ? '▶' : '❚❚', 'toggle', 'big'), button('+30 s', 'fwd', '', 'Vpřed o 30 s'), ...extra, button('⛶', 'full', '', 'Celá obrazovka'));
+  ctl.append(button('−10 s', 'back', '', t('Back 10 s')), button(vp.video.paused ? '▶' : '❚❚', 'toggle', 'big'), button('+30 s', 'fwd', '', t('Forward 30 s')), ...extra, button('⛶', 'full', '', t('Full screen')));
   bar.replaceChildren(line, ctl);
 }
 
@@ -442,7 +495,7 @@ function videoEnded() {
   const info = vp.ms.st.info, dur = vp.ms.duration();
   savePosition(info.id, dur, dur);
   if (info.next && info.autoNext) return videoNext();
-  if (info.next) { videoMsg('Dohráno.'); vp.box.classList.remove('idle'); return; }
+  if (info.next) { videoMsg(t('Finished.')); vp.box.classList.remove('idle'); return; }
   videoClose();
 }
 
@@ -588,7 +641,7 @@ $('login').addEventListener('submit', async e => {
   if (!r) return $('login-error').textContent = OFFLINE;
   if (r.ok) { $('pw').value = ''; $('login-error').textContent = ''; return load(); }
   const j = await r.json().catch(() => ({}));
-  $('login-error').textContent = j.error || 'Přihlášení selhalo.';
+  $('login-error').textContent = j.error || t('Signing in failed.');
 });
 $('logout').addEventListener('click', async () => { await post('/api/logout').catch(() => {}); load(); });
 load();

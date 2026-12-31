@@ -9,18 +9,18 @@ struct MetadataTab: View {
 	var body: some View {
 		@Bindable var model = model
 		VStack(alignment: .leading, spacing: 8) {
-			Toggle("Stahovat české názvy, popisy a plakáty filmů a seriálů z Wikidat a Wikipedie", isOn: $model.settings.metadata)
+			Toggle("Download English titles, descriptions and posters of movies and shows from Wikidata and Wikipedia", isOn: $model.settings.metadata)
 			if model.settings.metadata {
-				TextField("Hledat v názvech", text: $filter).textFieldStyle(.roundedBorder)
+				TextField("Search titles", text: $filter).textFieldStyle(.roundedBorder)
 				List(shown) { e in
 					MetaRow(entry: e).contentShape(Rectangle())
-						.contextMenu { Button("Upravit…") { editing = e } }
+						.contextMenu { Button("Edit…") { editing = e } }
 						.onTapGesture(count: 2) { editing = e }
 				}
 				.overlay {
-					if model.metaEntries.isEmpty { Text("Zatím žádné filmy ani seriály.").foregroundStyle(.secondary) }
+					if model.metaEntries.isEmpty { Text("No movies or shows yet.").foregroundStyle(.secondary) }
 				}
-				Text("Dvojklikem na název vyberete správný film nebo seriál ručně.").font(.caption).foregroundStyle(.secondary)
+				Text("Double-click a title to choose the right movie or show by hand.").font(.caption).foregroundStyle(.secondary)
 			}
 		}
 		.padding()
@@ -53,7 +53,7 @@ private struct MetaRow: View {
 				Text(detail).font(.caption).foregroundStyle(.secondary)
 			}
 			Spacer()
-			if entry.isShow { Text("Seriál").font(.caption).foregroundStyle(.secondary) }
+			if entry.isShow { Text("Show").font(.caption).foregroundStyle(.secondary) }
 		}
 	}
 
@@ -61,10 +61,11 @@ private struct MetaRow: View {
 
 	private var detail: String {
 		switch entry.status {
-		case .pending: entry.checked ? "Nenalezeno: \(fileName)" : "Hledá se…"
-		case .auto: "Soubor: \(fileName)"
-		case .manual: "Vybráno ručně · soubor: \(fileName)"
-		case .none: "Bez metadat · soubor: \(fileName)"
+		case .pending where entry.checked: String(localized: "Not found: \(fileName)")
+		case .pending: String(localized: "Looking up…")
+		case .auto: String(localized: "File: \(fileName)")
+		case .manual: String(localized: "Chosen by hand · file: \(fileName)")
+		case .none: String(localized: "No metadata · file: \(fileName)")
 		}
 	}
 }
@@ -94,8 +95,8 @@ private struct MetaEditor: View {
 		VStack(alignment: .leading, spacing: 10) {
 			Text(entry.fileYear.map { "\(entry.fileTitle) (\($0))" } ?? entry.fileTitle).font(.headline)
 			HStack {
-				TextField("Název filmu nebo seriálu", text: $query).textFieldStyle(.roundedBorder).onSubmit(search)
-				Button("Hledat", action: search).disabled(busy || query.trimmingCharacters(in: .whitespaces).isEmpty)
+				TextField("Title of a movie or show", text: $query).textFieldStyle(.roundedBorder).onSubmit(search)
+				Button("Search", action: search).disabled(busy || query.trimmingCharacters(in: .whitespaces).isEmpty)
 			}
 			List(results ?? []) { c in
 				Button { run { try await model.setMetadata(entry.id, wikidata: c.id) } } label: {
@@ -109,19 +110,19 @@ private struct MetaEditor: View {
 				.disabled(busy)
 			}
 			.overlay {
-				if busy { ProgressView() } else if results?.isEmpty == true { Text("Nic nenalezeno.").foregroundStyle(.secondary) }
+				if busy { ProgressView() } else if results?.isEmpty == true { Text("Nothing found.").foregroundStyle(.secondary) }
 			}
 			if let error { Text(error).foregroundStyle(.orange) }
 			HStack {
-				Button("Bez metadat") { run { try await model.setMetadata(entry.id, wikidata: nil) } }
-				Button("Najít znovu automaticky") {
+				Button("No Metadata") { run { try await model.setMetadata(entry.id, wikidata: nil) } }
+				Button("Look Up Again") {
 					Task {
 						await model.rematchMetadata(entry.id)
 						dismiss()
 					}
 				}
 				Spacer()
-				Button("Zrušit", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+				Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
 			}
 			.disabled(busy)
 		}
@@ -139,7 +140,7 @@ private struct MetaEditor: View {
 		busy = true
 		error = nil
 		Task {
-			do { results = try await model.searchMetadata(entry.id, q) } catch { self.error = "Hledání selhalo: \(error.localizedDescription)" }
+			do { results = try await model.searchMetadata(entry.id, q) } catch { self.error = String(localized: "The search failed: \(error.localizedDescription)") }
 			busy = false
 		}
 	}
@@ -153,7 +154,7 @@ private struct MetaEditor: View {
 				try await body()
 				dismiss()
 			} catch {
-				self.error = "Uložení selhalo: \(error.localizedDescription)"
+				self.error = String(localized: "Saving failed: \(error.localizedDescription)")
 			}
 			busy = false
 		}

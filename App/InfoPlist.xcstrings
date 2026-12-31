@@ -1,0 +1,23 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MinorDLNA potřebuje přístup k místní síti, aby ho televize našla a mohla přehrávat vaše média."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MinorDLNA needs access to the local network so that TVs can find it and play your media."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

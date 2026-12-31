@@ -271,13 +271,13 @@ nonisolated struct Routes: Sendable {
 		} else if plan.video == nil, plan.audio == .flac {
 			native = await NativeRemux.open(path: path, start: start, kind: .flac)
 		}
-		guard let native else { return HTTPResponse.text("Tento formát nelze převést.", status: .unsupportedMediaType, headers: h) }
+		guard let native else { return HTTPResponse.text(String(localized: "This format cannot be converted."), status: .unsupportedMediaType, headers: h) }
 		start = native.start
 		if seekTo != nil, dur > 0 { h[.timeSeekRange] = String(format: "npt=%.3f-%.3f/%.3f", start, dur, dur) }
 		if req.method == .head { return HTTPResponse(status: .ok, headers: h) }
 		guard let lease = await transcoder.acquire() else {
 			AppLog.server.warning("transcode refused, all sessions busy")
-			return HTTPResponse.text("Všechny převody jsou obsazené, zkuste to za chvíli.", status: .serviceUnavailable)
+			return HTTPResponse.text(String(localized: "All conversions are in use, try again in a while."), status: .serviceUnavailable)
 		}
 		let session = TranscodeSession(title: obj.title, client: req.remoteIP, plan: plan.key)
 		var response = HTTPResponse(status: .ok, headers: h, body: .stream { [transcoder] writer in

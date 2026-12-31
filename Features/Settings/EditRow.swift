@@ -49,9 +49,9 @@ struct EditRow: View {
 			.formStyle(.grouped)
 			HStack {
 				Spacer()
-				Button("Zrušit", role: .cancel) { editing = false }
+				Button("Cancel", role: .cancel) { editing = false }
 					.keyboardShortcut(.cancelAction)
-				Button("Uložit") {
+				Button("Save") {
 					saving = true
 					Task {
 						await save(draft)

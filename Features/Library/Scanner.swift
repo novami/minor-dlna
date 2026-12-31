@@ -286,8 +286,9 @@ nonisolated final class LibraryScanner: BackgroundService {
 		return Names.episode(rel) ?? Names.episode(rootName + "/" + rel)
 	}
 
-	/// "<video>.srt" or "<video>.<lang>.srt", Czech preferred.
-	static func matchSubtitle(_ videoPath: String, _ srts: [String]) -> String? {
+	/// "<video>.srt" or "<video>.<lang>.srt", the language of the app preferred.
+	static func matchSubtitle(_ videoPath: String, _ srts: [String], language: String = AppLanguage.code) -> String? {
+		let preferred = language == "en" ? ["en", "eng", "english"] : ["cs", "cz", "cze", "ces", "czech", "cesky", "česky"]
 		let base = Names.stripExt((videoPath as NSString).lastPathComponent).lowercased()
 		var best: (name: String, score: Int)?
 		for name in srts {
@@ -297,7 +298,7 @@ nonisolated final class LibraryScanner: BackgroundService {
 				score = 1
 			} else if stem.hasPrefix(base + ".") {
 				let lang = stem.dropFirst(base.count + 1)
-				score = ["cs", "cz", "cze", "ces", "czech", "cesky", "česky"].contains(String(lang)) ? 0 : 2
+				score = preferred.contains(String(lang)) ? 0 : 2
 			} else {
 				continue
 			}

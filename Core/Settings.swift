@@ -27,7 +27,7 @@ nonisolated struct Settings: Codable, Equatable, Sendable {
 	var uuid: UUID
 	var port: Int
 	var libraries: [Library]
-	/// Czech titles, overviews and posters of movies and shows from Wikidata and Wikipedia.
+	/// Titles, overviews and posters of movies and shows from Wikidata and Wikipedia.
 	var metadata: Bool
 	var transcode: TranscodeSettings
 	var remote: RemoteSettings

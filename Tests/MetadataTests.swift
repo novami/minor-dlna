@@ -31,7 +31,7 @@ final class MetadataTests: XCTestCase {
 		  "P2047": [{"rank": "normal", "mainsnak": {"datavalue": {"value": {"amount": "+116", "unit": "http://www.wikidata.org/entity/Q7727"}}}}]}}
 		"""#
 		let e = WikiEntity(json: try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]))
-		XCTAssertTrue(e.label() == "Pelíšky" && e.year == 1999 && e.runtime == 116)
+		XCTAssertTrue(e.label(["cs", "mul", "en"]) == "Pelíšky" && e.label(["en", "mul", "cs"]) == "Cosy Dens" && e.year == 1999 && e.runtime == 116)
 		XCTAssertTrue(e.is(.movies) && !e.is(.shows))
 	}
 
