@@ -65,13 +65,15 @@ struct UpdatesTab: View {
 				checkFailed: "Poslední kontrola se nezdařila.",
 				never: "Dosud nikdy",
 				checkNow: "Zkontrolovat a případně aktualizovat nyní",
+				available: { "Verze \($0) je k dispozici." },
+				readOnlyLocation: "Do složky aplikace nemáte právo zapisovat, aktualizace se proto nainstaluje do ~/Applications. Jen když se to nepodaří, zeptá se na heslo správce.",
 				ready: { "Verze \($0) je připravená. Nainstaluje se při ukončení aplikace." },
 				downloading: "Stahuji aktualizaci…",
 				installing: "Instaluji a restartuji aplikaci…",
-				restartNeeded: "Aktualizace je nainstalovaná. Ukonči aplikaci, znovu se otevře sama.",
+				restartNeeded: "Aktualizace je nainstalovaná. Ukončete aplikaci, znovu se otevře sama.",
 				translocated: "Aplikace běží z dočasné kopie jen pro čtení a nemůže se sama aktualizovat. Pomůže odstranění karanténní značky aplikace.",
 				removeQuarantine: "Odstranit karanténu a restartovat",
-				reason: { $0 == "Updates are disabled for unsigned builds" ? "Aktualizace jsou u nepodepsaných sestavení vypnuté." : $0 }
+				reason: { UpdateFailure.text($0) }
 			))
 		}
 		.formStyle(.grouped)

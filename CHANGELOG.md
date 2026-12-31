@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: the settings showed a version that waits for an administrator, and why an update failed, in English.
+
 ## 1.7.0
 
 - The line beside the sidebar is easier to see, pictures have rounder corners and the text below the names is larger.
