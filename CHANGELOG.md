@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.8.0
+
 - MinorDLNA is in English now: the app, the web page and the folders shown on the TV. When the system is in Czech, it stays in Czech. The language of one app can be chosen in System Settings › General › Language & Region.
 - In English, titles and descriptions of movies and shows are English too and English subtitles are preferred. Those downloaded in the other language are looked up again.
 - Tabs of the settings window are in one frame, the selected one has the accent color.
